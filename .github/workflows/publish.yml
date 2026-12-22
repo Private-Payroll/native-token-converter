@@ -95,9 +95,5 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
-      # Trusted publishing needs npm 11.5.1 or later, which Node 22 does not
-      # ship, so one exact npm is installed here and nowhere else.
-      - name: install the npm that publishes without a stored token
-        run: npm install --global --ignore-scripts npm@11.21.3
       - name: publish the file the checks ran on
         run: npm publish ./*.tgz --provenance --access public --ignore-scripts

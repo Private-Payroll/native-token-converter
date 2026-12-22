@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-pragma language_version 0.28.0;
+pragma language_version 0.29.0;
 
 // Wraps an unshielded token into a shielded note that stands for it, and
 // redeems the note back into the token. Two circuits, no circuit for an

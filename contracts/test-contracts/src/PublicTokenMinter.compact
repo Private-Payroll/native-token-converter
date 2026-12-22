@@ -6,7 +6,7 @@
 // address, so two calls with the same separator mint the same colour. It holds
 // nothing: every token it mints goes straight to the address it is told.
 
-pragma language_version 0.28.0;
+pragma language_version 0.29.0;
 
 import CompactStandardLibrary;
 

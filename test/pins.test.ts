@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Every package this repository installs is pinned to one exact version, in
- * every workspace, and a package named in more than one place is pinned to the
- * same version in each. A range lets two installs of the same commit run
- * different code, and two pins of one package let one workspace be checked
- * against a version another never runs. The manifests are found from the
- * root's own list of workspaces, so a workspace added later is read without
- * this file changing.
+ * Every package installed here is pinned to one exact version, the same in every workspace: a range
+ * lets two installs of one commit run different code.
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -17,12 +12,16 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(import.meta.dirname, '..');
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
-/**
- * The fields that install a package. A peer dependency and an engine say what
- * whoever installs the published library may bring, which is a range by
- * nature, so they are not pins and are not read.
- */
+// Peer dependencies and engines say what an installer of the library may bring, a range by nature,
+// so they are not pins.
 const INSTALLED = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
+
+// Each holds state in its own WebAssembly memory, so a value made by one copy is refused by another.
+const RUNTIMES = [
+  '@midnight-ntwrk/compact-runtime',
+  '@midnightntwrk/ledger-v9',
+  '@midnightntwrk/onchain-runtime-v4',
+] as const;
 
 type Manifest = Readonly<Record<string, unknown>>;
 
@@ -35,11 +34,8 @@ interface Pin {
 const readJson = (path: string): Manifest =>
   JSON.parse(readFileSync(join(ROOT, path), 'utf8')) as Manifest;
 
-/**
- * The folder of every workspace the root names. Only a pattern of one folder
- * followed by `/*` is read; any other shape is refused, because reading it
- * wrongly would check fewer workspaces than npm installs and say nothing.
- */
+// Any pattern but one folder followed by /* is refused: reading it wrongly would check fewer
+// workspaces than npm installs and say nothing.
 function workspaceFolders(patterns: unknown): string[] {
   if (!Array.isArray(patterns)) {
     throw new Error('the root package.json names no workspaces');
@@ -64,7 +60,6 @@ function workspaceFolders(patterns: unknown): string[] {
   return folders.sort();
 }
 
-/** Every version an override sets, at any depth, by the package it names. */
 function overridePins(where: string, overrides: unknown): Pin[] {
   if (typeof overrides !== 'object' || overrides === null) {
     return [];
@@ -76,7 +71,6 @@ function overridePins(where: string, overrides: unknown): Pin[] {
   );
 }
 
-/** Every pin in one manifest: what it installs, and what it overrides. */
 function pinsOf(folder: string): Pin[] {
   const manifest = readJson(join(folder, 'package.json'));
   const where = folder === '.' ? 'package.json' : `${folder}/package.json`;
@@ -150,6 +144,36 @@ describe('the versions this repository installs', () => {
     }
     const split = [...versions].filter(([, found]) => found.size > 1).map(([name]) => name);
     expect(split).toEqual([]);
+  });
+
+  it('installs one copy of the runtime and of the ledger libraries under it', () => {
+    const lock = readJson('package-lock.json')['packages'] as Readonly<Record<string, Manifest>>;
+    for (const name of RUNTIMES) {
+      const installed = Object.keys(lock).filter((key) => key.endsWith(`node_modules/${name}`));
+      expect(installed).toEqual([`node_modules/${name}`]);
+      expect(lock[`node_modules/${name}`]?.['version']).toBe((root['overrides'] as Manifest)[name]);
+    }
+  });
+
+  it('overrides each of them with the version Midnight.js itself is built on', () => {
+    const lock = readJson('package-lock.json')['packages'] as Readonly<Record<string, Manifest>>;
+    const protocol = lock['node_modules/@midnightntwrk/midnight-js-protocol'];
+    const builtOn = (protocol?.['dependencies'] ?? {}) as Manifest;
+    const overrides = root['overrides'] as Manifest;
+    for (const name of RUNTIMES) {
+      expect(overrides[name]).toBeDefined();
+      expect(overrides[name]).toBe(builtOn[name]);
+    }
+  });
+
+  it('asks for the Node version in .nvmrc, and types for its major', () => {
+    const node = readFileSync(join(ROOT, '.nvmrc'), 'utf8').trim();
+    const [major = '', minor = ''] = node.split('.');
+    expect((root['engines'] as Manifest)['node']).toBe(
+      `>=${major}.${minor} <${String(Number(major) + 1)}`,
+    );
+    const types = (root['devDependencies'] as Manifest)['@types/node'];
+    expect(String(types).split('.')[0]).toBe(major);
   });
 
   it('reads the version an override sets at any depth', () => {

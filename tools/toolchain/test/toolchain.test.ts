@@ -46,23 +46,23 @@ describe('the pinned toolchain', () => {
   });
 
   it('reads the version a compiler reports and ignores the build it names after it', () => {
-    expect(reportedVersion('0.36.1 (7fa3a117c 2026-11-11)\n')).toBe('0.36.1');
-    expect(reportedVersion('0.34.0\n')).toBe('0.34.0');
-    expect(reportedVersion('\n  0.36.1 (7fa3a117c 2026-11-11)')).toBe('0.36.1');
+    expect(reportedVersion('9.9.9 (0a1b2c3d4 2001-02-03)\n')).toBe('9.9.9');
+    expect(reportedVersion('9.9.8\n')).toBe('9.9.8');
+    expect(reportedVersion('\n  9.9.9 (0a1b2c3d4 2001-02-03)')).toBe('9.9.9');
   });
 
   it('does not read a version from what a compiler prints before it', () => {
-    expect(reportedVersion('compactc 0.36.1')).toBe('compactc');
+    expect(reportedVersion('compactc 9.9.9')).toBe('compactc');
   });
 
   it('says what a wrong compiler costs, not just that it is wrong', () => {
-    expect(wrongVersion('0.31.1')).toContain('0.31.1');
-    expect(wrongVersion('0.31.1')).toContain(COMPACTC_VERSION);
-    expect(wrongVersion('0.31.1')).toMatch(/nothing says so until it is deployed/);
+    expect(wrongVersion('9.9.9')).toContain('9.9.9');
+    expect(wrongVersion('9.9.9')).toContain(COMPACTC_VERSION);
+    expect(wrongVersion('9.9.9')).toMatch(/nothing says so until it is deployed/);
   });
 
   it('says what to do about a wrong compiler, not only that it is wrong', () => {
-    expect(wrongVersion('0.31.1')).toMatch(/Delete the fetched compiler and build again/);
+    expect(wrongVersion('9.9.9')).toMatch(/Delete the fetched compiler and build again/);
   });
 
   it('has the published digest of the pinned compiler for every machine it fetches for', () => {

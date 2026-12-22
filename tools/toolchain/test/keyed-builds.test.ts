@@ -91,7 +91,7 @@ describe('a manifest', () => {
     });
     const made = {
       contract: at('contracts', 'a', 'src', 'A.compact'),
-      compiler: '0.36.1',
+      compiler: '9.9.9',
       platform: 'linux',
       arch: 'x64',
     };

@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { encodeUserAddress } from '@midnight-ntwrk/compact-runtime';
+import { encodeUserAddress, toHex } from '@midnight-ntwrk/compact-runtime';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
 import {
@@ -25,7 +25,7 @@ import {
 } from '@native-token-converter/local-chain/contracts';
 import { OWNERLESS } from '../../../../packages/library/src/released-converter.js';
 import { shieldedCoinInfo } from '@native-token-converter/local-chain/wallet';
-import { converterOnChain, hex } from '../../../converter/test/local-chain/converter-on-chain.js';
+import { converterOnChain } from '../../../converter/test/local-chain/converter-on-chain.js';
 
 type MinterModule = typeof import('../../managed-keys/PublicTokenMinter/contract/index.js');
 type Minter = import('../../managed-keys/PublicTokenMinter/contract/index.js').Contract<undefined>;
@@ -75,7 +75,7 @@ async function mintColours(count: number): Promise<Uint8Array[]> {
     colours.push(minted.result);
   }
   await on.wallet.waitFor(`${String(count)} public colours of ${String(MINTED)} each`, (held) =>
-    colours.every((colour) => held.unshielded[hex(colour)] === MINTED),
+    colours.every((colour) => held.unshielded[toHex(colour)] === MINTED),
   );
   return colours;
 }
@@ -83,7 +83,7 @@ async function mintColours(count: number): Promise<Uint8Array[]> {
 describe('one converter holding many pools on a local chain', () => {
   it('mints public tokens of several colours to the wallet', async () => {
     const backings = await mintColours(POOLS);
-    expect(new Set(backings.map(hex)).size).toBe(POOLS);
+    expect(new Set(backings.map(toHex)).size).toBe(POOLS);
   });
 
   it('backs each pool by exactly what was wrapped into it, and by nothing else', async () => {
@@ -92,10 +92,10 @@ describe('one converter holding many pools on a local chain', () => {
       await on.wrap(backing, WRAPPED, `wrap ${String(pool + 1)}`);
       const held = await on.pools();
       for (const wrapped of backings.slice(0, pool + 1)) {
-        expect(held[hex(wrapped)]).toBe(WRAPPED);
+        expect(held[toHex(wrapped)]).toBe(WRAPPED);
       }
       for (const notYet of backings.slice(pool + 1)) {
-        expect(held[hex(notYet)]).toBeUndefined();
+        expect(held[toHex(notYet)]).toBeUndefined();
       }
     }
   });
@@ -106,8 +106,8 @@ describe('one converter holding many pools on a local chain', () => {
     await on.wrap(second, WRAPPED, 'wrap 2');
     await on.wrap(first, WRAPPED, 'wrap 1 again');
     const held = await on.pools();
-    expect(held[hex(first)]).toBe(2n * WRAPPED);
-    expect(held[hex(second)]).toBe(WRAPPED);
+    expect(held[toHex(first)]).toBe(2n * WRAPPED);
+    expect(held[toHex(second)]).toBe(WRAPPED);
   });
 
   it('writes the same bytes for a wrap whichever pool it goes into, however many pools there are', async () => {
@@ -135,12 +135,12 @@ describe('a redeem from one of many pools on a local chain', () => {
       'redeem 2',
     );
     const held = await on.pools();
-    expect(held[hex(last)] ?? 0n).toBe(0n);
-    expect(held[hex(other)]).toBe(WRAPPED);
-    const paidTo = (holdings.unshielded[hex(last)] ?? 0n) + coin.value;
+    expect(held[toHex(last)] ?? 0n).toBe(0n);
+    expect(held[toHex(other)]).toBe(WRAPPED);
+    const paidTo = (holdings.unshielded[toHex(last)] ?? 0n) + coin.value;
     await on.wallet.waitFor(
-      `${String(paidTo)} of colour ${hex(last)}, the coin's worth paid back to the wallet`,
-      (each) => each.unshielded[hex(last)] === paidTo,
+      `${String(paidTo)} of colour ${toHex(last)}, the coin's worth paid back to the wallet`,
+      (each) => each.unshielded[toHex(last)] === paidTo,
     );
   });
 });
