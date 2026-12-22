@@ -2,7 +2,6 @@
 
 // The converter deployed and used on a local chain, held by nobody, for every chain test that needs it.
 
-import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import {
   encodeCoinPublicKey,
@@ -15,41 +14,33 @@ import {
   type Ledger9ContractProviders,
 } from '@midnightntwrk/midnight-js-contracts';
 import { afterAll, beforeAll, expect } from 'vitest';
-import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
 import {
   call,
-  compiledContract,
   contractBalances,
   contractProviders,
   deploy,
-  deployConverter,
   deployedState,
-  importCompiledModule,
   measurementSummary,
   type Called,
   type ContractBuild,
   type Deployed,
   type Measurement,
 } from '@native-token-converter/local-chain/contracts';
+import {
+  converterBuild,
+  deployConverter,
+  type DeployedConverter,
+} from '@native-token-converter/local-chain/deploy-converter';
 import type { LocalChain } from '@native-token-converter/local-chain/services';
 import { chainSession } from '@native-token-converter/local-chain/session';
 import type { LocalWallet, ShieldedCoin } from '@native-token-converter/local-chain/wallet';
-import {
-  OWNERLESS,
-  converterProblems,
-} from '../../../../packages/library/src/released-converter.js';
+import { converterProblems } from '@native-token-converter/toolchain/released-deploy';
+import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
 import { wrappedColour } from '../../../../packages/library/src/wrapped-colour.js';
 
-type ConverterModule = typeof import('../../managed-keys/NativeTokenConverter/contract/index.js');
 /** The converter declares no private state. */
 export type Converter =
   import('../../managed-keys/NativeTokenConverter/contract/index.js').Contract<undefined>;
-
-/** The converter's build with keys, for a contract that calls it to be proved against. */
-export const CONVERTER_BUILD = keyedBuild(
-  join(import.meta.dirname, '..', '..'),
-  'NativeTokenConverter',
-);
 
 /** Thirty-two zero bytes, for the branch of a recipient that is not taken. */
 export const UNUSED = { bytes: new Uint8Array(32) };
@@ -87,7 +78,7 @@ export class ConverterOnChain {
   readonly measurements: Measurement[] = [];
   #chain: LocalChain | undefined;
   #wallet: LocalWallet | undefined;
-  #converter: Deployed<Converter> | undefined;
+  #converter: DeployedConverter<Converter> | undefined;
   #build: ContractBuild<Converter> | undefined;
 
   /** Starts the chain with the genesis wallet `genesisWallet` paying, and deploys the converter. */
@@ -95,17 +86,11 @@ export class ConverterOnChain {
     const { chain, wallet } = await session.start(genesisWallet);
     this.#chain = chain;
     this.#wallet = wallet;
-    const module = await importCompiledModule<ConverterModule>(CONVERTER_BUILD);
-    this.#build = compiledContract<Converter>(
-      'NativeTokenConverter',
-      module.Contract,
-      CONVERTER_BUILD,
-    );
-    this.#converter = await deployConverter(
-      contractProviders(wallet, chain.configuration, CONVERTER_BUILD),
-      this.#build,
-    );
-    this.measurements.push(this.#converter.measurement);
+    this.#build = await converterBuild<Converter>();
+    this.#converter = await this.runDeployment();
+    if (this.#converter.measurement !== undefined) {
+      this.measurements.push(this.#converter.measurement);
+    }
   }
 
   get chain(): LocalChain {
@@ -116,29 +101,40 @@ export class ConverterOnChain {
     return started(this.#wallet);
   }
 
-  get converter(): Deployed<Converter> {
+  get converter(): DeployedConverter<Converter> {
     return started(this.#converter);
+  }
+
+  /** The converter's build with keys, for a contract that calls it to be proved against. */
+  get build(): ContractBuild<Converter> {
+    return started(this.#build);
+  }
+
+  /** Runs the converter's deployment, as anybody who does not know it was already run would. */
+  runDeployment(): Promise<DeployedConverter<Converter>> {
+    return deployConverter(
+      contractProviders(this.wallet, this.chain.configuration, this.build.buildDirectory),
+      this.build,
+    );
   }
 
   /** The converter's build sent through the deploy for every other contract, which refuses it. */
   deployThroughTheGeneralDeploy(): Promise<Deployed<Converter>> {
     return deploy(
-      contractProviders(this.wallet, this.chain.configuration, CONVERTER_BUILD),
-      started(this.#build),
+      contractProviders(this.wallet, this.chain.configuration, this.build.buildDirectory),
+      this.build,
       OWNERLESS,
     );
   }
 
-  /**
-   * Asks the chain to hand the converter to a new key, signed by a key that is
-   * not in its committee, as anybody holding a key could.
-   */
+  /** Asks the chain to hand the converter to a new key, signed by a key that is not in its committee, as anybody
+   * holding a key could. */
   async changeWithAKeyOutsideItsCommittee(): Promise<unknown> {
     const { providers } = this.converter.through;
     await providers.privateStateProvider.setSigningKey(this.converter.address, OUTSIDE_KEY);
     return createContractMaintenanceTxInterface(
       providers as Ledger9ContractProviders,
-      started(this.#build).compiled,
+      this.build.compiled,
       this.converter.address,
     ).replaceAuthority(sampleSigningKey());
   }
@@ -233,10 +229,8 @@ export class ConverterOnChain {
   }
 }
 
-/**
- * Starts a chain with the converter on it before the file's tests and stops it after them. Each file
- * takes its own genesis wallet, so no two spend the same coins.
- */
+/** Starts a chain with the converter on it before the file's tests and stops it after them. Each file takes its own
+ * genesis wallet, so no two spend the same coins. */
 export function converterOnChain(genesisWallet: number): ConverterOnChain {
   const session = chainSession();
   const on = new ConverterOnChain();

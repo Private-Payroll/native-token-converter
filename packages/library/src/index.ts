@@ -2,6 +2,7 @@
 
 export { COLOUR_BYTES, isWrappedNoteOf, wrappedColour } from './wrapped-colour.js';
 export {
+  OWNERLESS,
   deployState,
   type Authority,
   type BuiltDeployState,
@@ -9,7 +10,6 @@ export {
   type DeployStateInput,
 } from './deploy-state.js';
 export {
-  OWNERLESS,
   RELEASED_CONVERTERS,
   checkConverter,
   type ReleasedConverter,

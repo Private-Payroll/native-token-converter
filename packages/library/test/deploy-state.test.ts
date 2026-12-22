@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The one assembly of a contract's deploy state, run on the converter's own
- * compiled contract: exactly the circuits given keys, the authority given at
- * counter 0, and every refusal by name. RED WHEN: a threshold of nothing is
- * built, a key for no circuit is dropped silently, a constructor that makes
- * or spends coins is deployed, or the authority given is not the one built.
- */
+/** The one assembly of a contract's deploy state, run on the converter's own compiled contract: exactly the circuits
+ * given keys, the authority given at counter 0, and every refusal by name. */
 
 import {
   sampleSigningKey,
@@ -16,8 +11,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
 import { Contract } from '../../../contracts/converter/managed/contract/index.js';
-import { deployState, type Authority, type Constructible } from '../src/deploy-state.js';
-import { OWNERLESS } from '../src/released-converter.js';
+import { OWNERLESS, deployState, type Authority, type Constructible } from '../src/deploy-state.js';
 import { A_VERIFIER_KEY } from './verifier-key.js';
 
 /** A second well-formed key, so each circuit's key can be told apart. */
@@ -73,6 +67,12 @@ function constructorWithCoins(coins: 'made' | 'spent'): Constructible<undefined>
     },
   };
 }
+
+describe('nobody', () => {
+  it('is no committee, and one signature needed', () => {
+    expect(OWNERLESS).toEqual({ committee: [], threshold: 1 });
+  });
+});
 
 describe('the deploy state of a contract', () => {
   it('holds every circuit given a key, with that key, and the constructor public data', async () => {

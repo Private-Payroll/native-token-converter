@@ -40,7 +40,7 @@ function dockerWith(
 }
 
 describe('the kept local chain', () => {
-  it('runs under names starting local-chain-kept, which the stop door tells a person to look for', () => {
+  it('runs under names starting local-chain-kept, which a person can find and remove by', () => {
     expect(runNames(KEPT).network).toBe('local-chain-kept');
     expect(Object.values(CONTAINERS)).toEqual([
       'local-chain-kept-node',

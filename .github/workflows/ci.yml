@@ -106,13 +106,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: npx vitest run
 
-  # EVERY CONTRACT, COMPILED WITH ITS PROVING AND VERIFIER KEYS. The shared
-  # setup compiles the converter without keys, which is all its tests need; this
-  # compiles every contract the way a deployment and the local chain tests need
-  # them, and keeps the manifests, so a build on another machine is compared
-  # with this one by comparing the files. The local chain tests are typechecked
-  # and linted against those builds here, so a change to a circuit that breaks
-  # them fails its own pull request.
+  # Every contract compiled with keys, the chain tests typechecked and linted against those builds, and the compiler's
+  # manifest of each kept, so a build on another machine can be compared with this one.
   keys:
     name: keys
     runs-on: ubuntu-latest
@@ -128,7 +123,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-manifests
-          path: contracts/*/managed-keys/*.manifest.json
+          path: contracts/*/managed-keys/*/compiler/contract-manifest.json
   # Whether a pull request changes anything the chain tests run: the
   # contracts, the tools that compile, deploy and drive them, the client
   # library, or what installs, configures and runs them. Read from the merge

@@ -13,14 +13,16 @@ The changes before it are the pull requests on `main`.
 
 - `deployState` builds the state a contract is deployed with, from its compiled contract, the verifier key of each circuit
   deployed and the authority given; a threshold below one signature is refused.
-- `checkConverter` tells a client whether the contract at the converter's address on a network is the converter this
-  release names, held so that no key can change it; `OWNERLESS` and `RELEASED_CONVERTERS` are what it checks against.
+- `RELEASED_CONVERTERS` names the converter's address, the same on every network because it is the hash of the
+  converter's whole deploy, and the networks it is released for: preprod, where it is not deployed yet. `checkConverter` gives a client that address for a
+  network once the client's own indexer says a contract is there; it takes a function that answers that and nothing else.
+- `OWNERLESS` is the authority nobody can use, for `deployState`.
 
 ### Changed
 
 - The converter is compiled with Compact 0.37.0 and the library runs on `@midnight-ntwrk/compact-runtime` 0.22.0, the
-  versions Midnight supports on preprod and mainnet. The converter's logic is the same; its keys, and so the digest in
-  `RELEASED_CONVERTERS`, are new, because this compiler makes the circuit itself refuse to claim one coin twice. No
+  versions Midnight supports on preprod and mainnet. The converter's logic is the same; its keys
+  are new, because this compiler makes the circuit itself refuse to claim one coin twice. No
   converter had been deployed, so no wrapped note is affected.
 - `wrappedColour` and `isWrappedNoteOf` refuse a converter address written with a `0x` prefix, as Midnight does everywhere
   else; an address is 64 hex characters.
@@ -32,8 +34,9 @@ The changes before it are the pull requests on `main`.
 ### Security
 
 - The converter is deployed with no maintenance authority anyone can use: an empty committee needing one signature, set in
-  the deploy itself, so no key holds it at any moment, and the ledger accepts no change to it. Its address on each network
-  and the digest of its deploy state are in the library's code, never in a file read at run time.
+  the deploy itself, so no key holds it at any moment, and the ledger accepts no change to it. Its address
+  is in the library's code, never in a file read at run time, and commits to all of that: the deploy it is the hash of is
+  in `contracts/converter/released`, where a test checks it.
 
 ## How an entry is written
 

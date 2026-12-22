@@ -63,6 +63,13 @@ trusts this workflow to publish only a package that already exists on the
 registry, so the first version is published once by other means and every later
 one by the steps above.
 
+## Releasing a new version of the converter
+
+A converter's address is the hash of its whole deploy, so the deploy is made once and kept, and every network gets that
+same one. After `npm run compile:keys`, which stops at its last step because the converter differs from the released
+one, `npm run make:released-deploy` keeps the new version's deploy in `contracts/converter/released`, with the
+compiler's manifest that names its proving keys, and prints its address, which goes into `RELEASED_CONVERTERS` as a new entry. A released deploy is never edited or made again.
+
 ## Reporting something that could lose money
 
 Report it privately rather than in an issue, and read SECURITY.md first: this

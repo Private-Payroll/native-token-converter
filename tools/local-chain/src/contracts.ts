@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * Deploys any compiled contract that has no private state, witnesses or constructor arguments on a
- * local chain, calls its circuits, and measures every transaction as the ledger does.
- */
+/** Deploys any compiled contract that has no private state, witnesses or constructor arguments, calls its circuits, and
+ * measures every transaction as the ledger does. */
 
 import { CompiledContract, type Contract } from '@midnightntwrk/compact-js';
 import { ContractState, type Module, type StateValue } from '@midnight-ntwrk/compact-runtime';
@@ -43,15 +41,14 @@ import {
 } from '@midnightntwrk/ledger-v9';
 import { importCompiledModule, verifierKeys } from '@native-token-converter/toolchain/keyed-builds';
 import {
+  converterDeployState,
+  converterProblems,
+} from '@native-token-converter/toolchain/released-deploy';
+import {
   deployState,
   type Authority,
   type Constructible,
 } from '../../../packages/library/src/deploy-state.js';
-import {
-  converterDeployState,
-  converterProblems,
-} from '../../../packages/library/src/released-converter.js';
-import type { LocalWallet } from './wallet.js';
 
 /** A compiled contract with no private state, which is every contract this deploys. */
 export type StatelessContract = Contract<undefined>;
@@ -64,7 +61,7 @@ export { importCompiledModule } from '@native-token-converter/toolchain/keyed-bu
 /** A compiled contract as Midnight.js calls it, the contract that builds its deploy state, and the folder of its keys. */
 export interface ContractBuild<C extends StatelessContract> {
   readonly compiled: Compiled<C>;
-  readonly contract: Constructible<undefined>;
+  readonly contract: C & Constructible<undefined>;
   readonly buildDirectory: string;
 }
 
@@ -142,12 +139,10 @@ function timedMidnightProvider(inner: MidnightProvider, clock: Clock): MidnightP
   };
 }
 
-/**
- * The providers for the contract built into `buildDirectory`, through
- * `wallet`. Private state is held in memory and is gone with the process.
- */
+/** The providers for the contract built into `buildDirectory`, paid for by `wallet`. Private state is held in memory and
+ * is gone with the process. */
 export function contractProviders(
-  wallet: LocalWallet,
+  wallet: Pick<MidnightProviders, 'walletProvider' | 'midnightProvider'>,
   configuration: EnvironmentConfiguration,
   buildDirectory: string,
   options: ProviderOptions = {},
@@ -173,8 +168,8 @@ export function contractProviders(
     }),
     zkConfigProvider,
     proofProvider: timedProofProvider(proofProvider, clock),
-    walletProvider: timedWalletProvider(wallet.provider, clock),
-    midnightProvider: timedMidnightProvider(wallet.provider, clock),
+    walletProvider: timedWalletProvider(wallet.walletProvider, clock),
+    midnightProvider: timedMidnightProvider(wallet.midnightProvider, clock),
     config: { networkId: configuration.networkId, ttlSeconds: 3600 },
     // Given only when a callee was named, so a forgotten one is reported as no provider at all.
     ...(callees.length === 0
@@ -209,10 +204,8 @@ export interface Measurement {
   readonly paidFees: string;
   /** Proving the contract's own circuits, on the proof server. */
   readonly provingSeconds: number;
-  /**
-   * The wallet balancing the transaction: choosing the coins that pay for it
-   * and pay the fee, proving their spends on the proof server, and signing.
-   */
+  /** The wallet balancing the transaction: choosing the coins that pay for it and the fee, proving their spends on the
+   * proof server, and signing. */
   readonly balancingSeconds: number;
   /** From handing the transaction to the node to the indexer reporting it final. */
   readonly submitToFinalSeconds: number;
@@ -221,7 +214,8 @@ export interface Measurement {
   readonly txId: string;
 }
 
-async function measure(
+/** What `record` measured, of a transaction on the contract at `contractAddress`, submitted through these providers. */
+export async function measure(
   label: string,
   record: Ledger9FinalizedTxData,
   contractAddress: string,
@@ -257,17 +251,22 @@ async function measure(
   };
 }
 
-function resetClock(clock: Clock): void {
+/** Starts the clock again, for the next transaction. */
+export function resetClock(clock: Clock): void {
   clock.provingMilliseconds = 0;
   clock.balancingMilliseconds = 0;
   clock.submittedAt = undefined;
 }
 
-/** A deployed contract, the providers it was deployed through, and what deploying it measured. */
-export interface Deployed<C extends StatelessContract> {
+/** A contract on a chain, how its circuits are called, and the providers it is reached through. */
+export interface OnChain<C extends StatelessContract> {
   readonly callTx: Ledger9CircuitCallTxInterface<C>;
   readonly address: string;
   readonly through: ContractProviders;
+}
+
+/** A deployed contract, and what deploying it measured. */
+export interface Deployed<C extends StatelessContract> extends OnChain<C> {
   readonly measurement: Measurement;
 }
 
@@ -275,58 +274,40 @@ export interface Deployed<C extends StatelessContract> {
 export type ArgumentlessBuild<C extends StatelessContract> =
   Contract.InitializeParameters<C> extends [] ? ContractBuild<C> : never;
 
-/**
- * Sends `state` as the deploy of `build`'s contract and waits until it is final. Never through
- * Midnight.js's `deployContract`, which always holds the contract by one key.
- */
-async function sendDeploy<C extends StatelessContract>(
+/** What `error` says, to go inside a sentence. */
+export const messageOf = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
+
+/** `deploy` in a new transaction for the network of `config`, unproven, which expires at `expires`. Never through
+ * Midnight.js's `deployContract`, which always holds the contract by one key. */
+export function deployTransaction(
+  deploy: ContractDeploy,
+  config: MidnightProviders['config'],
+  expires = intentTtl(config),
+): LedgerTransaction<'Unproven', 'v9'> {
+  const intent = Intent.new(expires).addDeploy(deploy);
+  const tx = Transaction.fromParts(config.networkId, undefined, undefined, intent);
+  return LedgerTransaction.seal('v9', 'Unproven', tx);
+}
+
+/** The contract of `build` at `address`. The providers serve every circuit of any contract with no private state,
+ * which is all this deploys; Midnight.js types them by one contract's. */
+export function onChain<C extends StatelessContract>(
   through: ContractProviders,
   build: ContractBuild<C>,
-  state: ContractState,
-): Promise<Deployed<C>> {
-  resetClock(through.clock);
-  const { config } = through.providers;
-  const deploy = new ContractDeploy(LedgerContractState.deserialize(state.serialize()));
-  const tx = Transaction.fromParts(
-    config.networkId,
-    undefined,
-    undefined,
-    Intent.new(intentTtl(config)).addDeploy(deploy),
-  );
-  // The address is known before anything is sent, so a failure says which
-  // contract may or may not now exist, and a second attempt is not a blind one.
-  const record = await submitTx(through.providers, {
-    unprovenTx: LedgerTransaction.seal('v9', 'Unproven', tx),
-  }).catch((error: unknown) => {
-    throw new Error(
-      `the deploy of ${deploy.address} failed, and the chain may or may not hold it: ` +
-        (error instanceof Error ? error.message : String(error)),
-      { cause: error },
-    );
-  });
-  const finalizedAt = performance.now();
-  if (record.era !== 'v9' || record.status !== SucceedEntirely) {
-    throw new Error(
-      `the deploy of ${deploy.address} was not applied in full: ${record.era} ${record.status}`,
-    );
-  }
-  const address = deploy.address;
-  const measurement = await measure('deploy', record, address, through, finalizedAt);
-  // The providers serve every circuit of any contract with no private state,
-  // which is all this deploys; Midnight.js types them by one contract's.
+  address: string,
+): OnChain<C> {
   const callTx = createCircuitCallTxInterface(
     through.providers as Ledger9ContractProviders<C>,
     build.compiled,
     address,
     undefined,
   );
-  return { callTx, address, through, measurement };
+  return { callTx, address, through };
 }
 
-/**
- * Refuses `build` when it is the converter the library releases, which only
- * `deployConverter` deploys: what it is decides, not where it was built.
- */
+/** Refuses `build` when it is the converter the library releases, which only `deployConverter` deploys: what it is
+ * decides, not where it was built. */
 async function refuseTheConverter<C extends StatelessContract>(
   build: ContractBuild<C>,
   keys: Readonly<Record<string, Uint8Array>>,
@@ -342,17 +323,15 @@ async function refuseTheConverter<C extends StatelessContract>(
   }
 }
 
-/**
- * Deploys `build` held by `authority` and waits until it is final. Refuses the converter's build,
- * which only `deployConverter` deploys.
- */
+/** Deploys `build` held by `authority` and waits until it is final. Refuses the converter's build, which only
+ * `deployConverter` deploys. */
 export async function deploy<C extends StatelessContract>(
   through: ContractProviders,
   build: ArgumentlessBuild<C>,
   authority: Authority,
 ): Promise<Deployed<C>> {
   const plain: ContractBuild<C> = build;
-  const keys = verifierKeys(plain.buildDirectory);
+  const keys = await verifierKeys(plain.contract, plain.buildDirectory);
   await refuseTheConverter(plain, keys);
   const { state } = await deployState({
     contract: plain.contract,
@@ -362,30 +341,25 @@ export async function deploy<C extends StatelessContract>(
     verifierKeys: keys,
     authority,
   });
-  return sendDeploy(through, plain, state);
-}
-
-/**
- * Deploys the converter held by nobody and waits until it is final. Refuses anything but the converter
- * the library releases, before it is sent and as the chain then holds it.
- */
-export async function deployConverter<C extends StatelessContract>(
-  through: ContractProviders,
-  build: ArgumentlessBuild<C>,
-): Promise<Deployed<C>> {
-  const plain: ContractBuild<C> = build;
-  const state = await converterDeployState(plain.contract, verifierKeys(plain.buildDirectory));
-  const built = await converterProblems(state.serialize());
-  if (built.length > 0) {
-    throw new Error(`the converter built here was not sent: ${built.join('; ')}`);
+  resetClock(through.clock);
+  const made = new ContractDeploy(LedgerContractState.deserialize(state.serialize()));
+  // The address is known before anything is sent, so a failure says which contract may or may not now exist.
+  const record = await submitTx(through.providers, {
+    unprovenTx: deployTransaction(made, through.providers.config),
+  }).catch((error: unknown) => {
+    throw new Error(
+      `the deploy of ${made.address} failed, and the chain may or may not hold it: ${messageOf(error)}`,
+      { cause: error },
+    );
+  });
+  const finalizedAt = performance.now();
+  if (record.era !== 'v9' || record.status !== SucceedEntirely) {
+    throw new Error(
+      `the deploy of ${made.address} was not applied in full: ${record.era} ${record.status}`,
+    );
   }
-  const deployed = await sendDeploy(through, plain, state);
-  const onChain = await deployedState(through, deployed.address);
-  const found = await converterProblems(onChain.serialize());
-  if (found.length > 0) {
-    throw new Error(`the converter the chain holds at ${deployed.address}: ${found.join('; ')}`);
-  }
-  return deployed;
+  const measurement = await measure('deploy', record, made.address, through, finalizedAt);
+  return { ...onChain(through, plain, made.address), measurement };
 }
 
 /** What a call returned, and what it measured. */
@@ -396,7 +370,7 @@ export interface Called<C extends StatelessContract, K extends Contract.Provable
 
 /** Calls `circuit` of a deployed contract with `args`, and waits until the call is final. */
 export async function call<C extends StatelessContract, K extends Contract.ProvableCircuitId<C>>(
-  deployed: Deployed<C>,
+  deployed: OnChain<C>,
   circuit: K,
   args: Contract.CircuitParameters<C, K>,
 ): Promise<Called<C, K>> {
@@ -413,10 +387,8 @@ export async function call<C extends StatelessContract, K extends Contract.Prova
   return { result: finalized.private.result, measurement };
 }
 
-/**
- * The whole state of the contract at `address`, balances included, as the
- * indexer last reports it. Refuses when the indexer has no contract there.
- */
+/** The whole state of the contract at `address`, balances included, as the indexer last reports it. Refuses when the
+ * indexer has no contract there. */
 export async function deployedState(
   through: ContractProviders,
   address: string,
@@ -438,10 +410,8 @@ export async function contractState(
   return (await deployedState(through, address)).data.state;
 }
 
-/**
- * The unshielded tokens the contract at `address` holds, by colour in hex. Refuses when the indexer
- * has no contract there, rather than report every pool empty.
- */
+/** The unshielded tokens the contract at `address` holds, by colour in hex. Refuses when the indexer has no contract
+ * there, rather than report every pool empty. */
 export async function contractBalances(
   through: ContractProviders,
   address: string,

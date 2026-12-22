@@ -1,17 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The state a contract is deployed with: its constructor's public data, the
- * circuits it is deployed with and the verifier key of each, and who may
- * change it afterwards. This is the one place a deploy state is assembled, so
- * a deployment and anything that checks one agree on what was deployed.
- *
- * The constructor is the compiled contract's own `initialState`, run with
- * compact-runtime and nothing else. The authority is an input and is never
- * made up here: a contract held by keys is given them, and a contract nobody
- * may change is given an empty committee. Which authority a contract may have
- * is its deployer's rule, not this function's.
- */
+/** The state a contract is deployed with: its constructor's public data, its circuits and their verifier keys, and
+ * who may change it. The authority is always an input: which one a contract may have is its deployer's rule. */
 
 import {
   ContractMaintenanceAuthority,
@@ -29,6 +19,10 @@ export interface Authority {
   readonly threshold: number;
 }
 
+/** Nobody: no committee member exists to sign, and one signature is needed, so the ledger accepts no change to a
+ * contract held this way, from anyone, including whoever deployed it. */
+export const OWNERLESS: Authority = Object.freeze({ committee: Object.freeze([]), threshold: 1 });
+
 /** A compiled contract, as its generated module's `Contract` class builds it with its witnesses. */
 export interface Constructible<PS> {
   initialState(
@@ -45,11 +39,8 @@ export interface DeployStateInput<PS> {
   readonly initialPrivateState: PS;
   /** The coin key the constructor runs as. A constructor that makes or spends coins is refused. */
   readonly coinPublicKey: CoinPublicKey;
-  /**
-   * The circuits to deploy, by name, each with its verifier key as the
-   * compiler wrote it. Exactly these are deployed; a circuit the contract
-   * declares and is not named here is left out.
-   */
+  /** The circuits to deploy, by name, each with its verifier key as the compiler wrote it. Exactly these are deployed:
+   * a circuit the contract declares and is not named here is left out. */
   readonly verifierKeys: Readonly<Record<string, Uint8Array>>;
   readonly authority: Authority;
 }
@@ -60,11 +51,8 @@ export interface BuiltDeployState<PS> {
   readonly privateState: PS;
 }
 
-/**
- * Refuses a threshold that is not a whole number of signatures of at least
- * one. A threshold of nothing is met by no signature at all, so it would let
- * anyone change the contract.
- */
+/** Refuses a threshold that is not a whole number of signatures of at least one: a threshold of nothing is met by no
+ * signature at all, so it would let anyone change the contract. */
 function requireThreshold(authority: Authority): void {
   const { threshold } = authority;
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > 0xffff_ffff) {
@@ -74,14 +62,8 @@ function requireThreshold(authority: Authority): void {
   }
 }
 
-/**
- * The deploy state of `input.contract`: its constructor's public data, the
- * circuits named in `input.verifierKeys` with those keys, and
- * `input.authority` at counter 0. Refuses, before anything is returned, a
- * threshold below one, no circuit to deploy, a key for a circuit the contract
- * does not declare, and a constructor that made or spent coins, which a deploy
- * carries none of.
- */
+/** The deploy state of `input.contract`, with `input.authority` at counter 0. Refuses a threshold below one, no circuit,
+ * a key for a circuit the contract does not declare, and a constructor that made or spent coins, which none carries. */
 export async function deployState<PS>(input: DeployStateInput<PS>): Promise<BuiltDeployState<PS>> {
   requireThreshold(input.authority);
   const named = Object.keys(input.verifierKeys);

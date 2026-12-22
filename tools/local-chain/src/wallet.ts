@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * A scanning wallet on a local development chain: one funded at the chain's
- * genesis, or a fresh empty one to receive.
- *
- * The wallet itself, its seeds and the genesis seeds the development chain
- * funds are testkit-js's, used as they are; this adds only reading what a
- * synced wallet holds, by colour, and waiting until it holds something. A
- * wallet that never shows what it is waited for is refused, naming what was
- * expected and what it held instead.
- */
+/** A scanning wallet funded at a local development chain's genesis. The wallet and its seeds are testkit-js's; this adds
+ * reading what a synced wallet holds, by colour, and waiting until it holds something. */
 
 import {
   LocalTestEnvironment,
@@ -19,16 +11,15 @@ import {
   type EnvironmentConfiguration,
 } from '@midnightntwrk/testkit-js';
 import { encodeShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
+import { nativeToken } from '@midnightntwrk/ledger-v9';
+import type { MidnightProvider, WalletProvider } from '@midnightntwrk/midnight-js-types';
 
-/*
- * testkit-js logs every step of every sync at info level, and one call logs
- * hundreds of lines. Warnings and errors are kept; set LOCAL_CHAIN_LOG_LEVEL
- * to info or debug to see the rest.
- */
+/* testkit-js logs hundreds of lines for one call at info level. Warnings and errors are kept; set LOCAL_CHAIN_LOG_LEVEL
+ * to info or debug to see the rest. */
 logger.level = process.env['LOCAL_CHAIN_LOG_LEVEL'] ?? 'warn';
 
-/** The raw colour of NIGHT, the chain's native unshielded token: thirty-two zero bytes. */
-export const NIGHT = '0'.repeat(64);
+/** The raw colour of NIGHT, the chain's native unshielded token, as the ledger names it. */
+export const NIGHT = nativeToken().raw;
 
 /** One shielded coin a wallet holds, as the wallet reports it. */
 export interface ShieldedCoin {
@@ -53,18 +44,18 @@ export interface Holdings {
 
 /** A wallet that is started and synced, and what a contract call needs from it. */
 export interface LocalWallet {
-  /** The wallet and midnight providers a contract is deployed and called through. */
-  readonly provider: MidnightWalletProvider;
+  /** What balances and pays for a transaction. */
+  readonly walletProvider: WalletProvider;
+  /** What submits it. */
+  readonly midnightProvider: MidnightProvider;
   /** The key a shielded coin is minted to, as 64 hex characters. */
   readonly coinPublicKey: string;
   /** The address unshielded tokens are paid to, as 64 hex characters. */
   readonly unshieldedAddress: string;
   /** Syncs to the chain's tip and reports what the wallet holds there. */
   holdings(): Promise<Holdings>;
-  /**
-   * Syncs until `satisfied` holds of what the wallet holds, and returns that.
-   * Refuses after `seconds`, naming `expected` and the last holdings seen.
-   */
+  /** Syncs until `satisfied` holds of what the wallet holds, and returns that. Refuses after `seconds`, naming
+   * `expected` and the last holdings seen. */
   waitFor(
     expected: string,
     satisfied: (holdings: Holdings) => boolean,
@@ -106,10 +97,7 @@ export function neverSeen(expected: string, seconds: number, last: Holdings | un
   );
 }
 
-/**
- * A shielded coin in the shape a Compact circuit takes a `ShieldedCoinInfo`
- * argument in.
- */
+/** A shielded coin in the shape a Compact circuit takes a `ShieldedCoinInfo` argument in. */
 export function shieldedCoinInfo(coin: ShieldedCoin): {
   readonly nonce: Uint8Array;
   readonly color: Uint8Array;
@@ -118,13 +106,14 @@ export function shieldedCoinInfo(coin: ShieldedCoin): {
   return encodeShieldedCoinInfo({ type: coin.colour, nonce: coin.nonce, value: coin.value });
 }
 
-async function started(provider: MidnightWalletProvider, funded: boolean): Promise<LocalWallet> {
+async function started(provider: MidnightWalletProvider): Promise<LocalWallet> {
   // A funded wallet is started the way testkit-js starts one, which also
   // registers its NIGHT to generate DUST when it has none, so it can pay fees.
-  await provider.start(funded);
+  await provider.start(true);
   const holdings = async (): Promise<Holdings> => holdingsOf(await syncWallet(provider.wallet));
   return {
-    provider,
+    walletProvider: provider,
+    midnightProvider: provider,
     coinPublicKey: provider.getCoinPublicKey(),
     unshieldedAddress: provider.unshieldedKeystore.getAddress(),
     holdings,
@@ -144,12 +133,8 @@ async function started(provider: MidnightWalletProvider, funded: boolean): Promi
   };
 }
 
-/**
- * A wallet a development chain funds at genesis, started, synced and able to
- * pay fees. The seed is the `which`-th of the genesis seeds testkit-js names,
- * the first by default; two test files on one chain at once each take their
- * own, so neither spends a coin the other is spending.
- */
+/** A wallet a development chain funds at genesis, synced and able to pay fees, from the `which`-th genesis seed
+ * testkit-js names. Test files on one chain each take their own, so neither spends the other's coins. */
 export async function genesisWallet(
   configuration: EnvironmentConfiguration,
   which = 0,
@@ -162,10 +147,5 @@ export async function genesisWallet(
         'ask for one below that, or check its version against package.json',
     );
   }
-  return started(await MidnightWalletProvider.build(logger, configuration, seed), true);
-}
-
-/** A wallet from a fresh random seed, holding nothing, to receive with. */
-export async function freshWallet(configuration: EnvironmentConfiguration): Promise<LocalWallet> {
-  return started(await MidnightWalletProvider.build(logger, configuration), false);
+  return started(await MidnightWalletProvider.build(logger, configuration, seed));
 }

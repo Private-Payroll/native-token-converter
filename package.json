@@ -29,6 +29,7 @@
     "verify": "npm run format:check && npm run compact && npm run build && npm run self-contained && npm run typecheck && npm run lint && vitest run",
     "pretest": "npm run compact",
     "compile:keys": "tsx tools/toolchain/src/compile-with-keys.ts",
+    "make:released-deploy": "tsx tools/toolchain/src/make-released-deploy.ts",
     "local-chain:start": "tsx tools/local-chain/src/cli.ts start",
     "local-chain:stop": "tsx tools/local-chain/src/cli.ts stop",
     "check:local-chain": "npm run compile:keys && tsc -p tsconfig.local-chain.json && LOCAL_CHAIN_LINT=1 eslint --max-warnings 0 contracts/*/test/local-chain",
@@ -52,9 +53,6 @@
   "overrides": {
     "@midnight-ntwrk/compact-runtime": "0.22.0",
     "@midnightntwrk/ledger-v9": "1.0.2",
-    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
-    "archiver-utils": {
-      "glob": "12.0.0"
-    }
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
   }
 }
