@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-pragma language_version 0.28.0;
+pragma language_version 0.29.0;
 
 // A generic contract that holds one shielded coin and moves it through a
 // converter it is handed by reference. It wraps public tokens to itself and

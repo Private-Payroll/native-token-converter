@@ -17,7 +17,7 @@ import {
   MidnightWalletProvider,
   syncWallet,
   type EnvironmentConfiguration,
-} from '@midnight-ntwrk/testkit-js';
+} from '@midnightntwrk/testkit-js';
 import { encodeShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
 
 /*

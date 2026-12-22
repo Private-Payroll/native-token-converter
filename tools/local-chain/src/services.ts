@@ -13,7 +13,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import type { EnvironmentConfiguration } from '@midnight-ntwrk/testkit-js';
+import type { EnvironmentConfiguration } from '@midnightntwrk/testkit-js';
 import { INDEXER_IMAGE, NODE_IMAGE, PROOF_SERVER_IMAGE } from '@native-token-converter/toolchain';
 
 /** The three services, by the name a person would use for each. */

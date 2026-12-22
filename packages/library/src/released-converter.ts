@@ -41,7 +41,7 @@ export interface ReleasedConverter {
 /** Every version of the converter this release names, oldest first. */
 export const RELEASED_CONVERTERS: readonly ReleasedConverter[] = Object.freeze([
   Object.freeze({
-    deployState: '7c6d4dedafc07fbd914cf70bab85609ba574750735e5c1bec8735ec954f29fbf',
+    deployState: 'c19ec441fd03db22eb9f82fccacb5a3c860f4e1729dfd1a4ed801b0be4d0639d',
     addresses: Object.freeze({}),
   }),
 ]);

@@ -9,7 +9,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22"
+    "node": ">=24.22 <25"
   },
   "workspaces": [
     "contracts/*",
@@ -37,7 +37,7 @@
   "devDependencies": {
     "@eslint/compat": "2.1.1",
     "@eslint/js": "10.0.1",
-    "@types/node": "22.20.1",
+    "@types/node": "24.19.5",
     "eslint": "10.15.0",
     "prettier": "3.10.1",
     "tsx": "4.20.6",
@@ -50,7 +50,9 @@
     "printWidth": 100
   },
   "overrides": {
-    "@midnightntwrk/ledger-v9": "1.0.1",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
     "archiver-utils": {
       "glob": "12.0.0"
     }

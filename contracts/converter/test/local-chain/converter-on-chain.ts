@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The converter deployed on a local chain, for every chain test that uses it:
- * the chain and a genesis wallet started before a file's tests and stopped
- * after them, the converter deployed from that wallet through the one deploy
- * that refuses anything but the released converter, held by nobody, its
- * authority and its differences from the release read back, the wallet as a mint
- * recipient and as a payee, wraps to the wallet, and the pools read from the
- * converter's public balance on the ledger. Every transaction measured is
- * printed once the file's tests have run.
- */
+// The converter deployed and used on a local chain, held by nobody, for every chain test that needs it.
 
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -17,11 +8,12 @@ import {
   encodeCoinPublicKey,
   encodeUserAddress,
   sampleSigningKey,
+  toHex,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   createContractMaintenanceTxInterface,
   type Ledger9ContractProviders,
-} from '@midnight-ntwrk/midnight-js-contracts';
+} from '@midnightntwrk/midnight-js-contracts';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
 import {
@@ -72,7 +64,14 @@ export interface Recipient {
   right: { bytes: Uint8Array };
 }
 
-export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+/** Every message in an error and the errors it was caused by, outermost first. */
+export function errorMessages(error: unknown): string {
+  const found: string[] = [];
+  for (let at: unknown = error; at instanceof Error && found.length < 8; at = at.cause) {
+    found.push(`${at.name}: ${at.message}`);
+  }
+  return found.length === 0 ? String(error) : found.join('\n  caused by ');
+}
 
 /** `value`, or a refusal saying the chain was never started. */
 function started<T>(value: T | undefined): T {
@@ -163,7 +162,7 @@ export class ConverterOnChain {
 
   /** The colour of the converter's pool for `backing`, as 64 hex characters. */
   colourOf(backing: Uint8Array): string {
-    return hex(wrappedColour(backing, this.converter.address));
+    return toHex(wrappedColour(backing, this.converter.address));
   }
 
   /** The converter's public balance of each backing colour: its pools, as the ledger holds them. */
@@ -173,7 +172,7 @@ export class ConverterOnChain {
 
   /** What the pool for `backing` holds on the ledger. */
   async pool(backing: Uint8Array): Promise<bigint> {
-    return (await this.pools())[hex(backing)] ?? 0n;
+    return (await this.pools())[toHex(backing)] ?? 0n;
   }
 
   /** The wallet's coin key as a mint recipient: the left branch, the right one unused. */
@@ -210,13 +209,13 @@ export class ConverterOnChain {
       call(this.converter, 'wrap', [backing, amount, this.toWallet(), randomBytes(32)]),
       label,
     );
-    expect(hex(wrapped.result.color)).toBe(this.colourOf(backing));
+    expect(toHex(wrapped.result.color)).toBe(this.colourOf(backing));
     return wrapped;
   }
 
   /** Waits until the wallet holds the coin with `nonce`, and returns it. */
   async walletCoin(nonce: Uint8Array): Promise<ShieldedCoin> {
-    const wanted = hex(nonce);
+    const wanted = toHex(nonce);
     const holdings = await this.wallet.waitFor(`the coin with nonce ${wanted}`, (held) =>
       held.shieldedCoins.some((each) => each.nonce === wanted),
     );
@@ -235,10 +234,8 @@ export class ConverterOnChain {
 }
 
 /**
- * Starts a chain paid for by the genesis wallet `genesisWallet` before the
- * file's tests, with the converter deployed on it, and stops it after them,
- * however far the start got. Each chain test file takes its own genesis
- * wallet, so no two spend the same coins.
+ * Starts a chain with the converter on it before the file's tests and stops it after them. Each file
+ * takes its own genesis wallet, so no two spend the same coins.
  */
 export function converterOnChain(genesisWallet: number): ConverterOnChain {
   const session = chainSession();

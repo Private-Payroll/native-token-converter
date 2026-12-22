@@ -5,9 +5,9 @@ import { KEPT, keptChainRunning } from '../src/kept-chain.js';
 import { runNames, type Service } from '../src/services.js';
 
 const PINNED: Readonly<Record<Service, string>> = {
-  node: `midnightntwrk/midnight-node:2.1.101@sha256:${'a'.repeat(64)}`,
-  indexer: `midnightntwrk/indexer-standalone:4.4.101@sha256:${'b'.repeat(64)}`,
-  'proof server': `midnightntwrk/proof-server:9.0.1@sha256:${'c'.repeat(64)}`,
+  node: `midnightntwrk/midnight-node:9.9.9@sha256:${'a'.repeat(64)}`,
+  indexer: `midnightntwrk/indexer-standalone:9.9.9@sha256:${'b'.repeat(64)}`,
+  'proof server': `midnightntwrk/proof-server:9.9.9@sha256:${'c'.repeat(64)}`,
 };
 const CONTAINERS = runNames(KEPT).containers;
 const SERVICES = Object.keys(PINNED) as Service[];
@@ -63,7 +63,7 @@ describe('the kept local chain', () => {
   it('does not count as running when one runs an image other than the one pinned now', () => {
     const older = {
       ...PINNED,
-      indexer: `midnightntwrk/indexer-standalone:4.4.100@sha256:${'d'.repeat(64)}`,
+      indexer: `midnightntwrk/indexer-standalone:9.9.8@sha256:${'d'.repeat(64)}`,
     };
     expect(keptChainRunning(dockerWith(SERVICES, older), PINNED)).toBe(false);
   });
@@ -82,7 +82,7 @@ describe('the kept local chain', () => {
   it('does not count as running when one runs the pinned tag under a different digest', () => {
     const other = {
       ...PINNED,
-      node: `midnightntwrk/midnight-node:2.1.101@sha256:${'e'.repeat(64)}`,
+      node: `midnightntwrk/midnight-node:9.9.9@sha256:${'e'.repeat(64)}`,
     };
     expect(keptChainRunning(dockerWith(SERVICES, other), PINNED)).toBe(false);
   });

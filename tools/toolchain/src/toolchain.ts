@@ -16,23 +16,22 @@
  * A published release rather than a release candidate, because a stranger with
  * a clone has to be able to get the same compiler this was written against.
  */
-export const COMPACTC_VERSION = '0.36.1';
+export const COMPACTC_VERSION = '0.37.0';
 
 /*
  * The three services a contract is deployed and called against on a local
- * chain, and the only place their images are written. The node is the
- * version the public preprod network reports, the indexer the version its
- * source was released as, and the proof server the release built on the same
- * ledger, so what passes locally was checked by the ledger a real deployment
- * meets. They move together: a proof server proves for one ledger, and a node
- * and an indexer of another ledger refuse what it proves. Each is
- * pinned by its tag and by the digest its registry published for that tag, so
- * a tag moved to other contents later is refused by Docker rather than run.
+ * chain, and the only place their images are written. They are the versions
+ * Midnight's support matrix names for preprod and mainnet, so what passes
+ * locally was checked by the ledger a real deployment meets. They move
+ * together: a proof server proves for one ledger, and a node and an indexer of
+ * another ledger refuse what it proves. Each is pinned by its tag and by the
+ * digest its registry published for that tag, so a tag moved to other contents
+ * later is refused by Docker rather than run.
  */
 
 /** The node image, run with the development chain preset. */
 export const NODE_IMAGE =
-  'midnightntwrk/midnight-node:2.1.101@sha256:0c1ad548d523c1109aa1f16daab1bf72dcb78c7e17b8a8c6d97424ad0eba7b8a';
+  'midnightntwrk/midnight-node:2.1.300@sha256:7d9c59e647034e7ccca254327d06275a0ec587ab6e74d27f9e4a0e8d56803aad';
 
 /** The indexer image, run standalone against that node. */
 export const INDEXER_IMAGE =
@@ -40,7 +39,7 @@ export const INDEXER_IMAGE =
 
 /** The proof server image. */
 export const PROOF_SERVER_IMAGE =
-  'midnightntwrk/proof-server:9.0.1@sha256:90e36a14f92c2004127f0ed1cfd6ee89d770cf1f6e9cd7f02026ffd4ecb42f37';
+  'midnightntwrk/proof-server:9.0.2@sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64';
 
 /**
  * The version a compiler reports, read from what `--version` prints. Releases
@@ -75,14 +74,14 @@ export function releaseAsset(nodePlatform: string, nodeArch: string): string {
  * an entry.
  */
 export const COMPACTC_SHA256: Readonly<Record<string, string>> = {
-  'compactc_v0.36.1_aarch64-darwin.zip':
-    '96ee68a59d9e8b093f05c97479a4cf08c79760015dcc26ecc797ec0160ca27f9',
-  'compactc_v0.36.1_aarch64-unknown-linux-musl.zip':
-    '7f07304d818d2bab6f96013277721238bbb96908ed8bf79273404d83a645c844',
-  'compactc_v0.36.1_x86_64-darwin.zip':
-    'c33ed75d228253c8f647960cc9082c94696cc1e81a741643fc4da233b222d564',
-  'compactc_v0.36.1_x86_64-unknown-linux-musl.zip':
-    '9d5fedfec9ae775a1e47d5c6f785130b314c1c5c52cd1a4eb9fc56d1fc61d23a',
+  'compactc_v0.37.0_aarch64-darwin.zip':
+    'dd2e0b217668badc66143f925d814bc0ab65d5860238da794c4a1e846567a6f9',
+  'compactc_v0.37.0_aarch64-unknown-linux-musl.zip':
+    '2bbf25b02256821893c7a027ae4af24ab6e48943c4bac9b3060b0b4dffa163d2',
+  'compactc_v0.37.0_x86_64-darwin.zip':
+    '4f906631367a5ecb1a69dbe37b36a08b35e9ea107ae3f631a2eab36f5dfe076d',
+  'compactc_v0.37.0_x86_64-unknown-linux-musl.zip':
+    '883166d4f9aff4eca22173728335d6697dc5ff00ca447892905b57d903391f27',
 };
 
 /**

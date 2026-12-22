@@ -1,26 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * A contract calling the converter on a real chain: taking coins, minted to it
- * in the call that wraps or given to it by a wallet, and redeeming a coin it
- * holds, with the backing paid to a user address or to itself. The ledger
- * takes a mint or a payout to a contract only when that contract claims it in
- * the same transaction, so the mint it does not claim and the payout it does
- * not receive are tried too, and what the pool, the contract and the wallet
- * hold is read back afterwards, so a refusal that left something behind would
- * show. Each test deploys its own calling contract and makes the coins it
- * needs; the calling contract holds at most one coin, read back from its own
- * public state.
- */
+// A contract calling the converter on a real chain: what it may take, hold and redeem, and what is
+// refused, each read back afterwards so that a refusal that left something behind would show.
 
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { encodeContractAddress, encodeUserAddress } from '@midnight-ntwrk/compact-runtime';
+import { encodeContractAddress, encodeUserAddress, toHex } from '@midnight-ntwrk/compact-runtime';
 import {
+  ScopedTransactionIdentityMismatchError,
+  TxNotWellFormedError,
+  ZswapOutputResolutionError,
   withContractScopedTransaction,
   type Ledger9ContractProviders,
   type Ledger9TransactionContext,
-} from '@midnight-ntwrk/midnight-js-contracts';
+} from '@midnightntwrk/midnight-js-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
 import {
@@ -38,7 +31,7 @@ import { NIGHT, shieldedCoinInfo, type Holdings } from '@native-token-converter/
 import {
   CONVERTER_BUILD,
   converterOnChain,
-  hex,
+  errorMessages,
   type Converter,
 } from '../../../converter/test/local-chain/converter-on-chain.js';
 
@@ -92,7 +85,6 @@ async function freshCaller(): Promise<Deployed<Caller>> {
   );
 }
 
-/** The coin `caller`'s public state says it holds, if it holds one. */
 async function heldBy(
   caller: Deployed<Caller>,
 ): Promise<{ readonly color: Uint8Array; readonly value: bigint } | undefined> {
@@ -100,47 +92,33 @@ async function heldBy(
   return state.holding ? state.coins.lookup(state.heldNonce) : undefined;
 }
 
-/** NIGHT the calling contract holds on the ledger. */
 async function nightOf(caller: Deployed<Caller>): Promise<bigint> {
   return (await contractBalances(caller.through, caller.address))[NIGHT] ?? 0n;
 }
 
-/** Every message in an error and the errors it was caused by, outermost first. */
-function errorMessages(error: unknown): string {
-  const found: string[] = [];
-  for (let at: unknown = error; at instanceof Error && found.length < 8; at = at.cause) {
-    found.push(`${at.name}: ${at.message}`);
-  }
-  return found.length === 0 ? String(error) : found.join('\n  caused by ');
-}
-
-/**
- * What refused `attempt`, as every message in the error and its causes, kept
- * for the summary: the circuit, Midnight.js or the node. Throws if it was
- * accepted, naming what was tried.
- */
-async function refusal(what: string, attempt: Promise<unknown>): Promise<string> {
+/** What refused `attempt`: the error, and every message in it and its causes, kept for the summary. */
+async function refusal(
+  what: string,
+  attempt: Promise<unknown>,
+): Promise<{ readonly error: unknown; readonly text: string }> {
   try {
     await attempt;
   } catch (error) {
     const text = errorMessages(error);
     refusals.push(`${what}\n  ${text}`);
-    return text;
+    return { error, text };
   }
   throw new Error(`${what} was accepted, and should have been refused`);
 }
 
-/** The NIGHT the wallet holds, synced to the chain's tip. */
 async function walletNight(): Promise<bigint> {
   return night(await on.wallet.holdings());
 }
 
-/** Waits until the wallet holds `amount` NIGHT. */
 function walletNightIs(amount: bigint): Promise<Holdings> {
   return on.wallet.waitFor(`${String(amount)} NIGHT`, (held) => night(held) === amount);
 }
 
-/** How many coins of `colour` the wallet holds, synced to the chain's tip. */
 async function walletCoinsOf(colour: string): Promise<number> {
   const held = await on.wallet.holdings();
   return held.shieldedCoins.filter((each) => each.colour === colour).length;
@@ -166,7 +144,7 @@ describe('a contract the converter mints to', () => {
     );
 
     const held = await heldBy(caller);
-    expect(hex(held?.color ?? new Uint8Array())).toBe(on.colourOf(BACKING));
+    expect(toHex(held?.color ?? new Uint8Array())).toBe(on.colourOf(BACKING));
     expect(held?.value).toBe(AMOUNT);
     expect(await on.pool(BACKING)).toBe(poolBefore + AMOUNT);
     await walletNightIs(nightBefore - AMOUNT);
@@ -176,7 +154,7 @@ describe('a contract the converter mints to', () => {
     const caller = await freshCaller();
     const nightBefore = await walletNight();
     const poolBefore = await on.pool(BACKING);
-    const text = await refusal(
+    const { error, text } = await refusal(
       'a mint to the calling contract that it does not claim',
       call(caller, 'wrapToSelfUnclaimed', [
         reference(on.converter.address),
@@ -185,11 +163,8 @@ describe('a contract the converter mints to', () => {
         nonce(),
       ]),
     );
-    // What this measures is Midnight.js refusing before anything is proved.
-    // The node's own verdict is not measured here: with that check switched
-    // off in a patched copy of Midnight.js, outside this test, the node
-    // refused the same transaction with code 218, coin commitments that do
-    // not match the shielded receives the effects claim.
+    // Midnight.js refuses this before anything is proved, so the node's own verdict is not measured here.
+    expect(error).toBeInstanceOf(ZswapOutputResolutionError);
     expect(text).toMatch(/must be claimed as received by that contract/);
 
     expect(await heldBy(caller)).toBeUndefined();
@@ -207,7 +182,7 @@ describe('a coin the wallet gives the contract', () => {
     const nightBefore = await walletNight();
     await on.measured(call(caller, 'deposit', [shieldedCoinInfo(coin)]));
 
-    expect(hex((await heldBy(caller))?.color ?? new Uint8Array())).toBe(colour);
+    expect(toHex((await heldBy(caller))?.color ?? new Uint8Array())).toBe(colour);
     await on.wallet.waitFor('the given coin gone from the wallet', (held) =>
       held.shieldedCoins.every((each) => each.nonce !== coin.nonce),
     );
@@ -231,7 +206,7 @@ describe('a coin the wallet gives the contract', () => {
     const caller = await freshCaller();
     const converter = on.converter;
     const poolBefore = await on.pool(BACKING);
-    const text = await refusal(
+    const { error } = await refusal(
       'wrap to the wallet, then deposit that coin, in one transaction',
       // The harness holds providers for any circuit; a scope wants them for one.
       withContractScopedTransaction<Converter, 'wrap'>(
@@ -244,15 +219,13 @@ describe('a coin the wallet gives the contract', () => {
             on.toWallet(),
             nonce(),
           );
-          // A scope is typed to one contract, so a call to a second contract
-          // in it does not typecheck; it is cast here to see what Midnight.js
-          // does with one at run time.
+          // A scope is typed to one contract; the cast shows what Midnight.js does with a second at run time.
           const sameScope = scope as unknown as Ledger9TransactionContext<Caller, 'deposit'>;
           await caller.callTx.deposit(sameScope, wrapped.private.result);
         },
       ),
     );
-    expect(text).toMatch(/ScopedTransactionIdentityMismatchError/);
+    expect(error).toBeInstanceOf(ScopedTransactionIdentityMismatchError);
     expect(await on.pool(BACKING)).toBe(poolBefore);
   });
 });
@@ -303,7 +276,7 @@ describe('a contract that holds a coin, redeeming it through the converter', () 
   it('is refused a payout to itself that it does not receive, and keeps its coin and the pool its backing', async () => {
     const caller = await callerHoldingACoin();
     const poolBefore = await on.pool(BACKING);
-    const text = await refusal(
+    const { error, text } = await refusal(
       'a payout to the calling contract that it does not receive',
       call(caller, 'redeemHeldToSelfUnreceived', [
         reference(on.converter.address),
@@ -311,9 +284,10 @@ describe('a contract that holds a coin, redeeming it through the converter', () 
         BACKING,
       ]),
     );
-    // The node's code for a public payment that no contract in the
-    // transaction receives: an unshielded spend its effects do not account for.
-    expect(text).toMatch(/Invalid Transaction: Custom error: 214/);
+    // No contract in the transaction receives this payment. The ledger's own rule refuses it, run by
+    // Midnight.js before anything is proved, so the node's verdict is not measured here.
+    expect(error).toBeInstanceOf(TxNotWellFormedError);
+    expect(text).toMatch(/claimed_unshielded_spends is not a subset of real_unshielded_spends/);
 
     expect((await heldBy(caller))?.value).toBe(AMOUNT);
     expect(await on.pool(BACKING)).toBe(poolBefore);

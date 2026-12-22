@@ -1,37 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Deploys any compiled contract on a local chain, with the authority it is
- * given, and calls its circuits, measuring every transaction as it goes.
- *
- * The deploy state is assembled by the client library's `deployState`, never
- * by Midnight.js's own deploy, which always holds the contract by one key. The deploy is then proved, balanced and sent through Midnight.js,
- * and the converter is deployed only through `deployConverter`, which refuses
- * anything but the converter the library releases, before it is sent and once
- * it is on the chain. Calls go through Midnight.js's own call pipeline. Sizes,
- * modelled costs and fees are read off the finalized transaction with the
- * ledger's own API, under the parameters of the block it landed in. A contract
- * with private state or witnesses, or whose constructor takes arguments, is
- * outside what this offers and is refused by the types rather than at run
- * time.
+ * Deploys any compiled contract that has no private state, witnesses or constructor arguments on a
+ * local chain, calls its circuits, and measures every transaction as the ledger does.
  */
 
-import { CompiledContract, type Contract } from '@midnight-ntwrk/compact-js';
-import {
-  ContractState,
-  type ContractModuleProvider,
-  type Module,
-  type StateValue,
-} from '@midnight-ntwrk/compact-runtime';
+import { CompiledContract, type Contract } from '@midnightntwrk/compact-js';
+import { ContractState, type Module, type StateValue } from '@midnight-ntwrk/compact-runtime';
+import { bundledContractModuleProvider } from '@midnightntwrk/midnight-js-bundled-contract-module-provider';
 import {
   createCircuitCallTxInterface,
   submitTx,
   type Ledger9CircuitCallTxInterface,
   type Ledger9ContractProviders,
-} from '@midnight-ntwrk/midnight-js-contracts';
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+} from '@midnightntwrk/midnight-js-contracts';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
   LedgerTransaction,
   SucceedEntirely,
@@ -41,11 +26,12 @@ import {
   type MidnightProviders,
   type ProofProvider,
   type WalletProvider,
-} from '@midnight-ntwrk/midnight-js-types';
+} from '@midnightntwrk/midnight-js-types';
+import { intentTtl } from '@midnightntwrk/midnight-js-utils';
 import {
   inMemoryPrivateStateProvider,
   type EnvironmentConfiguration,
-} from '@midnight-ntwrk/testkit-js';
+} from '@midnightntwrk/testkit-js';
 import {
   ContractDeploy,
   ContractState as LedgerContractState,
@@ -75,11 +61,7 @@ export type Compiled<C extends StatelessContract> = CompiledContract.CompiledCon
 
 export { importCompiledModule } from '@native-token-converter/toolchain/keyed-builds';
 
-/**
- * A compiled contract bound to the folder its keys and circuits were built
- * into, for a contract that declares no witnesses: as Midnight.js calls it,
- * and as its own constructor builds its deploy state.
- */
+/** A compiled contract as Midnight.js calls it, the contract that builds its deploy state, and the folder of its keys. */
 export interface ContractBuild<C extends StatelessContract> {
   readonly compiled: Compiled<C>;
   readonly contract: Constructible<undefined>;
@@ -120,30 +102,8 @@ export interface Callee {
 
 /** What else a contract's providers may need. */
 export interface ProviderOptions {
-  /**
-   * The contracts a circuit of this one calls into. Each callee's address is
-   * resolved to the module built in its folder, and its keys are served from
-   * there to prove its part of the call. Needed only by a contract that calls
-   * another one.
-   */
+  /** The contracts a circuit of this one calls into, each run and proved from its own build folder. */
   readonly callees?: readonly Callee[];
-}
-
-/**
- * Resolves each callee's address to the module built in its folder. Any other
- * address resolves to nothing, which the runtime reports as an unsupported
- * implementation naming the address.
- */
-export function calleeModules(callees: readonly Callee[]): ContractModuleProvider {
-  const byAddress = new Map(callees.map((callee) => [callee.address, callee.buildDirectory]));
-  return {
-    resolve(calleeAddress) {
-      const buildDirectory = byAddress.get(calleeAddress);
-      return buildDirectory === undefined
-        ? undefined
-        : () => importCompiledModule<Module>(buildDirectory);
-    },
-  };
 }
 
 function timedProofProvider(inner: ProofProvider, clock: Clock): ProofProvider {
@@ -195,16 +155,12 @@ export function contractProviders(
   const clock: Clock = { provingMilliseconds: 0, balancingMilliseconds: 0, submittedAt: undefined };
   const zkConfigProvider = new NodeZkConfigProvider(buildDirectory);
   const callees = options.callees ?? [];
-  // A call into another contract carries one proof per contract it reaches,
-  // so the proof server is served the keys of every one of them, each chosen
-  // by the verifier key deployed at the address it is proved for.
-  const keys =
-    callees.length === 0
-      ? zkConfigProvider
-      : new ZKConfigRegistry([
-          zkConfigProvider,
-          ...callees.map((callee) => new NodeZkConfigProvider(callee.buildDirectory)),
-        ]);
+  // A call into another contract carries one proof per contract it reaches, so the proof server is
+  // served the keys of every one of them.
+  const keys = new ZKConfigRegistry([
+    zkConfigProvider,
+    ...callees.map((callee) => new NodeZkConfigProvider(callee.buildDirectory)),
+  ]);
   const proofProvider = httpClientProofProvider({
     url: configuration.proofServer,
     zkConfigProvider: keys,
@@ -220,7 +176,19 @@ export function contractProviders(
     walletProvider: timedWalletProvider(wallet.provider, clock),
     midnightProvider: timedMidnightProvider(wallet.provider, clock),
     config: { networkId: configuration.networkId, ttlSeconds: 3600 },
-    ...(callees.length === 0 ? {} : { contractModuleProvider: calleeModules(callees) }),
+    // Given only when a callee was named, so a forgotten one is reported as no provider at all.
+    ...(callees.length === 0
+      ? {}
+      : {
+          contractModuleProvider: bundledContractModuleProvider(
+            new Map(
+              callees.map(({ address, buildDirectory }) => [
+                address,
+                () => importCompiledModule<Module>(buildDirectory),
+              ]),
+            ),
+          ),
+        }),
   };
   return { providers, clock };
 }
@@ -233,11 +201,7 @@ export interface Measurement {
   readonly bytes: number;
   /** The ledger's modelled cost of the transaction under its block's parameters. */
   readonly cost: SyntheticCost;
-  /**
-   * Each part of that cost as a share of what one block may hold under the
-   * same parameters, between 0 and 1: the largest of them bounds how many
-   * transactions like this one fit in a block.
-   */
+  /** Each part of that cost as a share, from 0 to 1, of what one block may hold under the same parameters. */
   readonly blockShare: NormalizedCost;
   /** The fee the ledger computes for it under those parameters, in SPECKs of DUST. */
   readonly fees: bigint;
@@ -273,7 +237,7 @@ async function measure(
       `the indexer has no state for ${contractAddress} at block ${record.blockHash}, where it reported the ${label} final`,
     );
   }
-  const parameters = LedgerParameters.deserialize(read.ledgerParameters.serialize());
+  const parameters = read.ledgerParameters.deserialize({ v9: LedgerParameters });
   const tx = record.tx.deserialize({ v9: Transaction });
   const cost = tx.cost(parameters);
   return {
@@ -307,17 +271,13 @@ export interface Deployed<C extends StatelessContract> {
   readonly measurement: Measurement;
 }
 
-/**
- * `ContractBuild<C>` when the constructor of `C` takes no arguments, and
- * `never` otherwise, so that passing such a contract to `deploy` does not
- * typecheck.
- */
+/** `never` when the constructor of `C` takes arguments, so passing such a contract to `deploy` does not typecheck. */
 export type ArgumentlessBuild<C extends StatelessContract> =
   Contract.InitializeParameters<C> extends [] ? ContractBuild<C> : never;
 
 /**
- * Sends `state` as the deploy of `build`'s contract and waits until it is
- * final. Refuses a deploy the chain did not apply in full.
+ * Sends `state` as the deploy of `build`'s contract and waits until it is final. Never through
+ * Midnight.js's `deployContract`, which always holds the contract by one key.
  */
 async function sendDeploy<C extends StatelessContract>(
   through: ContractProviders,
@@ -327,12 +287,11 @@ async function sendDeploy<C extends StatelessContract>(
   resetClock(through.clock);
   const { config } = through.providers;
   const deploy = new ContractDeploy(LedgerContractState.deserialize(state.serialize()));
-  const expires = new Date(Date.now() + config.ttlSeconds * 1_000);
   const tx = Transaction.fromParts(
     config.networkId,
     undefined,
     undefined,
-    Intent.new(expires).addDeploy(deploy),
+    Intent.new(intentTtl(config)).addDeploy(deploy),
   );
   // The address is known before anything is sent, so a failure says which
   // contract may or may not now exist, and a second attempt is not a blind one.
@@ -384,9 +343,8 @@ async function refuseTheConverter<C extends StatelessContract>(
 }
 
 /**
- * Deploys `build`, whose constructor takes no arguments, held by `authority`,
- * and waits until it is final. Refuses the converter's build, which only
- * `deployConverter` deploys.
+ * Deploys `build` held by `authority` and waits until it is final. Refuses the converter's build,
+ * which only `deployConverter` deploys.
  */
 export async function deploy<C extends StatelessContract>(
   through: ContractProviders,
@@ -408,10 +366,8 @@ export async function deploy<C extends StatelessContract>(
 }
 
 /**
- * Deploys the converter built into `build` held by nobody, so that no key can
- * change it, and waits until it is final. Refuses, naming every problem, a deploy state
- * that is not the converter the library releases, before anything is sent, and
- * the contract the chain then holds at its address if it is not that converter.
+ * Deploys the converter held by nobody and waits until it is final. Refuses anything but the converter
+ * the library releases, before it is sent and as the chain then holds it.
  */
 export async function deployConverter<C extends StatelessContract>(
   through: ContractProviders,
@@ -474,11 +430,7 @@ export async function deployedState(
   return read.contractState.deserialize({ v9: ContractState });
 }
 
-/**
- * The public state of the contract at `address`, as the indexer last reports
- * it, for the generated `ledger` function to read. Refuses when the indexer
- * has no contract there.
- */
+/** The public state of the contract at `address`, for the generated `ledger` function to read. */
 export async function contractState(
   through: ContractProviders,
   address: string,
@@ -487,9 +439,8 @@ export async function contractState(
 }
 
 /**
- * The unshielded tokens the contract at `address` holds, by colour as 64 hex
- * characters, as the indexer last reports them. Refuses when the indexer has
- * no contract there, rather than report every pool empty.
+ * The unshielded tokens the contract at `address` holds, by colour in hex. Refuses when the indexer
+ * has no contract there, rather than report every pool empty.
  */
 export async function contractBalances(
   through: ContractProviders,
