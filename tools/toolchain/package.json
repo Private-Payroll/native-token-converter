@@ -1,13 +1,20 @@
 {
   "name": "@native-token-converter/toolchain",
   "version": "0.1.0",
-  "description": "The one place every tool version is pinned, the fetch of the pinned compiler, and where builds with keys go.",
+  "description": "The one place every tool version is pinned, the fetch of the pinned compiler, where builds with keys go, and the kept deploy of each released converter.",
   "license": "Apache-2.0",
   "type": "module",
   "private": true,
   "exports": {
     ".": "./src/toolchain.ts",
     "./compiler": "./src/compiler.ts",
-    "./keyed-builds": "./src/keyed-builds.ts"
+    "./keyed-builds": "./src/keyed-builds.ts",
+    "./released-deploy": "./src/released-deploy.ts"
+  },
+  "devDependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-utils": "6.0.0"
   }
 }

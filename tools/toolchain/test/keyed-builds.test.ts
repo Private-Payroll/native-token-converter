@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * Where builds with keys go and what the manifest beside each records, checked
- * against folders made here rather than against a real build: every contract
- * source is found, a verifier key and a circuit file are recorded and a
- * proving key is not, and a build that is not there is refused with the
- * command that makes it.
- */
+/** Where builds with keys go and what is read from one, checked against folders made here: every contract source is found,
+ * a key the compiler's manifest does not vouch for is refused, and so is a build that is not there. */
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -15,13 +10,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CONVERTER,
-  buildManifest,
   contractSources,
-  isRecorded,
   keyedBuild,
   keyedBuildDirectory,
-  manifestPath,
-  manifestText,
   verifierKeys,
 } from '../src/keyed-builds.js';
 
@@ -36,10 +27,7 @@ function folder(files: Readonly<Record<string, string>>): string {
   return root;
 }
 
-/**
- * A path inside a folder made here, built from its parts. Written out whole it
- * would read as a citation of a file in this repository, which it is not.
- */
+/** A path inside a folder made here, from its parts, so it does not read as a citation of a file in this repository. */
 const at = (...segments: string[]): string => segments.join('/');
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -67,55 +55,8 @@ describe('the contracts compiled with keys', () => {
     ]);
   });
 
-  it('are each built into their own workspace, with the manifest beside the build', () => {
+  it('are each built into their own workspace', () => {
     expect(keyedBuildDirectory('/w', 'Name')).toBe(join('/w', 'managed-keys', 'Name'));
-    expect(manifestPath('/w', 'Name')).toBe(join('/w', 'managed-keys', 'Name.manifest.json'));
-  });
-});
-
-describe('a manifest', () => {
-  it('records verifier keys and circuit files, and no proving key or generated code', () => {
-    expect(isRecorded(at('keys', 'wrap.verifier'))).toBe(true);
-    expect(isRecorded(at('zkir', 'wrap.zkir'))).toBe(true);
-    expect(isRecorded(at('zkir', 'wrap.bzkir'))).toBe(true);
-    expect(isRecorded(at('keys', 'wrap.prover'))).toBe(false);
-    expect(isRecorded(at('contract', 'index.js'))).toBe(false);
-  });
-
-  it('holds the digest of each recorded file and what the build was made with', () => {
-    const build = folder({
-      [at('keys', 'wrap.verifier')]: 'verifier',
-      [at('keys', 'wrap.prover')]: 'prover',
-      [at('zkir', 'wrap.zkir')]: 'circuit',
-      [at('contract', 'index.js')]: 'code',
-    });
-    const made = {
-      contract: at('contracts', 'a', 'src', 'A.compact'),
-      compiler: '9.9.9',
-      platform: 'linux',
-      arch: 'x64',
-    };
-    expect(buildManifest(build, made)).toEqual({
-      ...made,
-      sha256: {
-        [at('keys', 'wrap.verifier')]: sha('verifier'),
-        [at('zkir', 'wrap.zkir')]: sha('circuit'),
-      },
-    });
-  });
-
-  it('is written the same way every time, so two machines are compared by comparing the files', () => {
-    const manifest = buildManifest(folder({ [at('zkir', 'a.zkir')]: 'a' }), {
-      contract: 'c',
-      compiler: 'v',
-      platform: 'p',
-      arch: 'a',
-    });
-    const text = manifestText(manifest);
-    expect(text).toBe(
-      '{\n  "contract": "c",\n  "compiler": "v",\n  "platform": "p",\n  "arch": "a",\n' +
-        `  "sha256": {\n    "${at('zkir', 'a.zkir')}": "${sha('a')}"\n  }\n}\n`,
-    );
   });
 });
 
@@ -151,19 +92,42 @@ describe('a build a test asks for', () => {
 });
 
 describe('the verifier keys of a build', () => {
-  it('are every key file the compiler wrote, by circuit name, byte for byte, and no proving key', () => {
-    const root = folder({
-      [at('keys', 'wrap.verifier')]: 'wrap key',
-      [at('keys', 'redeem.verifier')]: 'redeem key',
-      [at('keys', 'wrap.prover')]: 'proving key',
+  const contract = { provableCircuits: { wrap: undefined, redeem: undefined } };
+  const entry = (text: string) => ({ type: 'file', size: text.length, hash: sha(text) });
+  /** A build holding `keys`, with the compiler's manifest of a build that held `vouched`. */
+  const build = (keys: Readonly<Record<string, string>>, vouched = keys): string =>
+    folder({
+      ...Object.fromEntries(
+        Object.entries(keys).map(([name, text]) => [at('keys', `${name}.verifier`), text]),
+      ),
+      [at('compiler', 'contract-manifest.json')]: JSON.stringify({
+        'manifest-version': '1',
+        keys: {
+          type: 'directory',
+          ...Object.fromEntries(
+            Object.entries(vouched).map(([name, text]) => [`${name}.verifier`, entry(text)]),
+          ),
+        },
+      }),
     });
-    const keys = verifierKeys(root);
-    expect(Object.keys(keys)).toEqual(['redeem', 'wrap']);
-    expect(Buffer.from(keys['wrap'] ?? []).toString()).toBe('wrap key');
+
+  it('are the key of every circuit the contract proves, by name, byte for byte', async () => {
+    const keys = await verifierKeys(contract, build({ wrap: 'wrap key', redeem: 'redeem key' }));
+    expect(
+      Object.entries(keys).map(([name, bytes]) => [name, Buffer.from(bytes).toString()]),
+    ).toEqual([
+      ['wrap', 'wrap key'],
+      ['redeem', 'redeem key'],
+    ]);
   });
 
-  it('are none for a build without keys', () => {
-    expect(verifierKeys(folder({ [at('contract', 'index.js')]: 'code' }))).toEqual({});
+  it("are refused when one is missing, or is not the one the compiler's manifest names", async () => {
+    await expect(verifierKeys(contract, build({ wrap: 'wrap key' }))).rejects.toThrow();
+    const swapped = build(
+      { wrap: 'wrap key', redeem: 'other key!' },
+      { wrap: 'wrap key', redeem: 'redeem key' },
+    );
+    await expect(verifierKeys(contract, swapped)).rejects.toThrow(/redeem\.verifier/);
   });
 });
 

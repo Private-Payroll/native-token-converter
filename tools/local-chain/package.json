@@ -1,7 +1,7 @@
 {
   "name": "@native-token-converter/local-chain",
   "version": "0.1.0",
-  "description": "A local development chain: the pinned node, indexer and proof server, a scanning wallet, and the deploy and call of any compiled contract with every transaction measured.",
+  "description": "A local development chain: the pinned node, indexer and proof server, a scanning wallet, and the deploy and call of any compiled contract with every transaction measured. Also the deployment of the released converter, on that chain or on a network the library names.",
   "license": "Apache-2.0",
   "type": "module",
   "private": true,
@@ -9,6 +9,7 @@
     "./services": "./src/services.ts",
     "./wallet": "./src/wallet.ts",
     "./contracts": "./src/contracts.ts",
+    "./deploy-converter": "./src/deploy-converter.ts",
     "./session": "./src/session.ts"
   },
   "devDependencies": {

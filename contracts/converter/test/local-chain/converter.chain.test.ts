@@ -3,16 +3,16 @@
 // The converter on a real chain: held by nobody, wrapping NIGHT, redeeming it, and still the released
 // converter afterwards. Run with `npm run test:local-chain`.
 
-import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { ProviderFailedError, submitTx } from '@midnightntwrk/midnight-js-contracts';
+import { FailFallible } from '@midnightntwrk/midnight-js-types';
 import { describe, expect, it } from 'vitest';
-import { call } from '@native-token-converter/local-chain/contracts';
+import { call, deployTransaction } from '@native-token-converter/local-chain/contracts';
 import { NIGHT, shieldedCoinInfo, type Holdings } from '@native-token-converter/local-chain/wallet';
+import { releasedDeploy } from '@native-token-converter/toolchain/released-deploy';
+import { RELEASED_CONVERTERS } from '../../../../packages/library/src/released-converter.js';
 import { converterOnChain, errorMessages } from './converter-on-chain.js';
 
-/**
- * Which of the chain's genesis wallets pays. Every chain test file takes its
- * own, so no two spend the same coins.
- */
+/** Which of the chain's genesis wallets pays. Every chain test file takes its own, so no two spend the same coins. */
 const GENESIS_WALLET = 0;
 
 /** How much NIGHT is wrapped and redeemed, in its smallest unit. */
@@ -33,6 +33,27 @@ async function coinsOfPool(): Promise<number> {
 describe('the converter on a local chain', () => {
   it('is deployed held by nobody: no key in its committee, one signature needed, never changed', async () => {
     expect(await on.authority()).toEqual({ committee: 0, threshold: 1, counter: 0n });
+    expect(await on.problems()).toEqual([]);
+  });
+
+  it('is at the address the library releases, whose kept deploy put it there', () => {
+    expect(on.converter.address).toBe(RELEASED_CONVERTERS.at(-1)?.address);
+  });
+
+  it('is used, and nothing is sent, when its deployment is run again', async () => {
+    const again = await on.runDeployment();
+    expect(again.address).toBe(on.converter.address);
+    expect(again.measurement).toBeUndefined();
+    expect(again.through.clock.submittedAt).toBeUndefined();
+  });
+
+  it('is not made a second time by the same deploy sent again, which the chain refuses', async () => {
+    const { providers } = on.converter.through;
+    const { address } = on.converter;
+    const second = await submitTx(providers, {
+      unprovenTx: deployTransaction(releasedDeploy(address), providers.config),
+    });
+    expect(second.status).toBe(FailFallible);
     expect(await on.problems()).toEqual([]);
   });
 

@@ -26,10 +26,9 @@ import {
   importCompiledModule,
   type Deployed,
 } from '@native-token-converter/local-chain/contracts';
-import { OWNERLESS } from '../../../../packages/library/src/released-converter.js';
+import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
 import { NIGHT, shieldedCoinInfo, type Holdings } from '@native-token-converter/local-chain/wallet';
 import {
-  CONVERTER_BUILD,
   converterOnChain,
   errorMessages,
   type Converter,
@@ -75,7 +74,7 @@ const userAddress = (): { bytes: Uint8Array } => ({
 
 /** A calling contract deployed for one test, holding nothing, able to call the converter. */
 async function freshCaller(): Promise<Deployed<Caller>> {
-  const callees = [{ address: on.converter.address, buildDirectory: CONVERTER_BUILD }];
+  const callees = [{ address: on.converter.address, buildDirectory: on.build.buildDirectory }];
   return on.measured(
     deploy(
       contractProviders(on.wallet, on.chain.configuration, CALLER_BUILD, { callees }),

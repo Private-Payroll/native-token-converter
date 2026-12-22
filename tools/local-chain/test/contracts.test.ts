@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * What the tool's readers of a deployed contract do when the indexer has no
- * contract at the address, checked against an indexer made here rather than a
- * chain. RED WHEN: a missing contract reads as a contract with no state, or as
- * one whose every pool is empty.
- */
+/** What the readers of a deployed contract do when the indexer has no contract at the address, checked against an
+ * indexer made here: a missing contract is never one with no state, or with every pool empty. */
 
 import { describe, expect, it } from 'vitest';
 import {

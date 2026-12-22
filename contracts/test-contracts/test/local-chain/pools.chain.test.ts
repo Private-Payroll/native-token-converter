@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * One converter holding many pools, on a real chain. Each test has a test
- * minter mint public tokens of colours nobody has used before to the genesis
- * wallet, wraps them into pools of their own, and reads each pool's backing
- * back from the converter's public balance on the ledger, so no test relies
- * on what another left behind. Every transaction's modelled cost is printed
- * with its share of a block under the chain's own limits, which is what
- * bounds how many conversions fit in one block.
- */
+/** One converter holding many pools, on a real chain, each pool of a colour minted for its test and read back from the
+ * converter's public balance. Every transaction's modelled cost is printed with its share of a block. */
 
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
@@ -23,7 +16,7 @@ import {
   importCompiledModule,
   type Deployed,
 } from '@native-token-converter/local-chain/contracts';
-import { OWNERLESS } from '../../../../packages/library/src/released-converter.js';
+import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
 import { shieldedCoinInfo } from '@native-token-converter/local-chain/wallet';
 import { converterOnChain } from '../../../converter/test/local-chain/converter-on-chain.js';
 
@@ -32,10 +25,7 @@ type Minter = import('../../managed-keys/PublicTokenMinter/contract/index.js').C
 
 const MINTER_BUILD = keyedBuild(join(import.meta.dirname, '..', '..'), 'PublicTokenMinter');
 
-/**
- * Which of the chain's genesis wallets pays. Every chain test file takes its
- * own, so no two spend the same coins.
- */
+/** Which of the chain's genesis wallets pays. Every chain test file takes its own, so no two spend the same coins. */
 const GENESIS_WALLET = 1;
 
 /** How many pools a test that needs many gives the converter. */
