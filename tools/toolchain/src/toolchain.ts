@@ -35,7 +35,7 @@ export const NODE_IMAGE =
 
 /** The indexer image, run standalone against that node. */
 export const INDEXER_IMAGE =
-  'midnightntwrk/indexer-standalone:4.4.101@sha256:119f35db548ba1c390845f215bb1e928e73038bef7c315825aee0461bd54499d';
+  'midnightntwrk/indexer-standalone:4.4.200@sha256:430aaa0b5533b85862ebe89f68afdeec561a7d10b05320bab714905cf2e316df';
 
 /** The proof server image. */
 export const PROOF_SERVER_IMAGE =
