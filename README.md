@@ -15,13 +15,15 @@ below rather than left to be discovered.
 
 ## Status
 
-**Not deployed and not audited.** The circuits are compiled by the pinned
-compiler and exercised two ways: in a simulator that reads the ledger effects,
+**Deployed on preprod, a test network, and not audited.** It is there at
+`709628ee6239582e127cbf0a96469a1d066ff2e57f4d18de15dd3c7468519fa8`, held by
+nobody, and is not on mainnet. The circuits are compiled by the pinned compiler
+and exercised two ways: in a simulator that reads the ledger effects,
 which checks what the chain would be asked to do (which colour came in, which
 went out, how much of each, and where it went), and on a local chain, the pinned
 node, indexer and proof server in Docker, where each transaction is proved and
-finalized. A local chain is not a public network, and nothing here has run on
-one.
+finalized. On preprod it has been deployed and read back; no wrap or redeem of
+ours has run there yet.
 
 What has been done to it, so the claim above can be read in proportion: the
 code was broken on purpose, in the contract and its client, and the suite
@@ -174,11 +176,16 @@ keeps honouring its notes, because nothing can stop it.
 The colour derivation is free off chain and would cost an entire circuit on
 chain, so the contract does not offer it and clients are expected to compute it.
 
-This is not published to a package registry yet. It is one short TypeScript
-file, `packages/library/src/wrapped-colour.ts`; clone the repository, or copy the file.
+```
+npm install native-token-converter
+```
 
 ```ts
-import { isWrappedNoteOf, wrappedColour } from './packages/library/src/wrapped-colour.js';
+import { checkConverter, isWrappedNoteOf, wrappedColour } from 'native-token-converter';
+
+// The converter's address on this network. `isThere` is yours: it asks your own indexer whether a
+// contract is at the address it is given, and answers true or false.
+const converterAddress = await checkConverter('preprod', isThere);
 
 // The colour this converter mints against that backing token.
 const colour = wrappedColour(backingColour, converterAddress);

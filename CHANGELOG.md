@@ -3,18 +3,20 @@
 The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the client library
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from its first release.
 
-There has not been a release yet. The library in `packages/library` is marked private and nothing has
-been published, so this file starts here rather than with a history of releases that did not happen.
-The changes before it are the pull requests on `main`.
+The changes before the first release are the pull requests on `main`.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-24
+
+The first release. It is for preprod, a test network: the converter is not on mainnet and has not been audited.
 
 ### Added
 
 - `deployState` builds the state a contract is deployed with, from its compiled contract, the verifier key of each circuit
   deployed and the authority given; a threshold below one signature is refused.
 - `RELEASED_CONVERTERS` names the converter's address, the same on every network because it is the hash of the
-  converter's whole deploy, and the networks it is released for: preprod, where it is not deployed yet. `checkConverter` gives a client that address for a
+  converter's whole deploy, and the networks it is released for: preprod, where it was deployed on 24 December 2026. `checkConverter` gives a client that address for a
   network once the client's own indexer says a contract is there; it takes a function that answers that and nothing else.
 - `OWNERLESS` is the authority nobody can use, for `deployState`.
 

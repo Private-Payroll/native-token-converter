@@ -58,10 +58,9 @@ trailers, and no address belonging to a person.
    carries, and a tag on a commit that is not on `main`.
 
 A published version cannot be replaced, so a mistake is fixed by publishing the
-next one. While the library is marked private, npm refuses to publish it. npm
-trusts this workflow to publish only a package that already exists on the
-registry, so the first version is published once by other means and every later
-one by the steps above.
+next one. npm trusts a workflow to publish only a package that already exists on
+the registry, so the first version is published by hand, from the file this
+workflow packed and checked, and every later one by the steps above.
 
 ## Releasing a new version of the converter
 
