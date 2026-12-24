@@ -8,7 +8,6 @@
     "url": "git+https://github.com/Private-Payroll/native-token-converter.git"
   },
   "type": "module",
-  "private": true,
   "engines": {
     "node": ">=22"
   },

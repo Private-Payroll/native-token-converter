@@ -8,11 +8,8 @@ name: publish
 # names this repository and this workflow as its trusted publisher, and checks
 # the short-lived identity GitHub issues to the publishing job. npm can only
 # trust a publisher for a package that already exists on the registry, so the
-# first version is published once by other means and every later one here.
-#
-# While packages/library/package.json marks the package private, npm refuses
-# to publish it and the last step fails. That is deliberate: nothing is
-# published until the package has its name.
+# last step fails for the first version, which is published by hand from the
+# file the first job packed; every later one is published here.
 #
 # Two jobs, so the identity that can publish never shares a machine with the
 # installs, the compiler download and the tests: the first builds and checks
