@@ -9,7 +9,8 @@ tests. `npm run format` fixes the formatting.
 
 A pull request runs each of those as a check of its own, so the page shows which
 one failed, and three more: `keys` compiles every contract with its proving and
-verifier keys and checks the local chain tests against those builds, `local-chain`
+verifier keys, checks the local chain tests against those builds, and packs the library and installs the file in an
+empty folder, `local-chain`
 deploys and calls the contracts on a chain started on the runner, and `analyse`
 is static analysis. `local-chain` is skipped on a pull request that changes
 nothing the chain tests run, which `chain paths` reads from the changed files. A pull request that changes a dependency is also reviewed for
@@ -67,7 +68,12 @@ workflow packed and checked, and every later one by the steps above.
 A converter's address is the hash of its whole deploy, so the deploy is made once and kept, and every network gets that
 same one. After `npm run compile:keys`, which stops at its last step because the converter differs from the released
 one, `npm run make:released-deploy` keeps the new version's deploy in `contracts/converter/released`, with the
-compiler's manifest that names its proving keys, and prints its address, which goes into `RELEASED_CONVERTERS` as a new entry. A released deploy is never edited or made again.
+compiler's manifest that names its proving keys, and prints its address, which goes into `RELEASED_CONVERTERS` as a new entry with the `manifestHash` it also prints. A released deploy is never
+edited or made again.
+
+The library carries each released converter's build with keys, which its holders need for as long as it holds a pool. Once
+the source or the compiler has moved on, this repository cannot make that build again: it is then taken from the
+`converter` folder of the last published version of the library, and held to the same `manifestHash`.
 
 ## Reporting something that could lose money
 

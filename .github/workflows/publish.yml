@@ -31,7 +31,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       node: ${{ steps.node.outputs.version }}
     steps:
@@ -69,6 +69,8 @@ jobs:
             exit 1
           fi
       - run: npm ci
+      # The library carries the converter's build with keys, and is refused without it.
+      - run: npm run compile:keys
       - run: npm run verify
       - run: npm pack --workspace packages/library
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

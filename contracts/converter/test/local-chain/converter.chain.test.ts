@@ -3,12 +3,14 @@
 // The converter on a real chain: held by nobody, wrapping NIGHT, redeeming it, and still the released
 // converter afterwards. Run with `npm run test:local-chain`.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ProviderFailedError, submitTx } from '@midnightntwrk/midnight-js-contracts';
 import { FailFallible } from '@midnightntwrk/midnight-js-types';
 import { describe, expect, it } from 'vitest';
-import { call, deployTransaction } from '@native-token-converter/local-chain/contracts';
-import { NIGHT, shieldedCoinInfo, type Holdings } from '@native-token-converter/local-chain/wallet';
-import { releasedDeploy } from '@native-token-converter/toolchain/released-deploy';
+import { NIGHT, type Holdings } from '@native-token-converter/local-chain/wallet';
+import { CONVERTER_FILES } from '../../../../packages/library/scripts/converter-files.js';
+import { converterDeploy } from '../../../../packages/library/src/converter-deploy.js';
 import { RELEASED_CONVERTERS } from '../../../../packages/library/src/released-converter.js';
 import { converterOnChain, errorMessages } from './converter-on-chain.js';
 
@@ -23,11 +25,9 @@ const on = converterOnChain(GENESIS_WALLET);
 
 const night = (holdings: Holdings): bigint => holdings.unshielded[NIGHT] ?? 0n;
 
-/** How many coins of the NIGHT pool's colour the wallet holds, synced to the chain's tip. */
-async function coinsOfPool(): Promise<number> {
-  const colour = on.colourOf(BACKING);
-  const held = await on.wallet.holdings();
-  return held.shieldedCoins.filter((each) => each.colour === colour).length;
+/** How much of the NIGHT pool the wallet's coins stand for, synced to the chain's tip. */
+async function wrappedNight(): Promise<bigint> {
+  return (await on.wallet.holdings()).shielded[on.colourOf(BACKING)] ?? 0n;
 }
 
 describe('the converter on a local chain', () => {
@@ -47,11 +47,11 @@ describe('the converter on a local chain', () => {
     expect(again.through.clock.submittedAt).toBeUndefined();
   });
 
-  it('is not made a second time by the same deploy sent again, which the chain refuses', async () => {
+  it('is not made a second time by the deploy the package carries, which the chain refuses', async () => {
     const { providers } = on.converter.through;
-    const { address } = on.converter;
+    const kept = readFileSync(join(CONVERTER_FILES, 'deploy'));
     const second = await submitTx(providers, {
-      unprovenTx: deployTransaction(releasedDeploy(address), providers.config),
+      unprovenTx: converterDeploy(kept, providers.config),
     });
     expect(second.status).toBe(FailFallible);
     expect(await on.problems()).toEqual([]);
@@ -77,6 +77,7 @@ describe('the converter on a local chain', () => {
     const coin = await on.wrapToWallet(BACKING, AMOUNT);
 
     expect(coin.value).toBe(AMOUNT);
+    expect(coin.colour).toBe(on.colourOf(BACKING));
     expect(await on.pool(BACKING)).toBe(poolBefore + AMOUNT);
     await on.wallet.waitFor(
       `${String(nightBefore - AMOUNT)} NIGHT`,
@@ -86,20 +87,19 @@ describe('the converter on a local chain', () => {
 
   it('redeems a coin of the pool colour for the NIGHT it is worth, paid to the wallet', async () => {
     const nightBefore = night(await on.wallet.holdings());
-    const coinsBefore = await coinsOfPool();
-    const coin = await on.wrapToWallet(BACKING, AMOUNT);
+    const wrappedBefore = await wrappedNight();
+    await on.wrapToWallet(BACKING, AMOUNT);
     const poolBefore = await on.pool(BACKING);
 
-    await on.measured(call(on.converter, 'redeem', [BACKING, shieldedCoinInfo(coin), on.toUser()]));
+    await on.redeem(BACKING, AMOUNT);
 
     expect(await on.pool(BACKING)).toBe(poolBefore - AMOUNT);
     await on.wallet.waitFor(
       `${String(nightBefore)} NIGHT again`,
       (held) => night(held) === nightBefore,
     );
-    // The wallet ends with as many coins of the pool colour as it held before
-    // the wrap: the redeem paid none back to it.
-    expect(await coinsOfPool()).toBe(coinsBefore);
+    // The redeem paid no wrapped coin back but the change of what it took.
+    expect(await wrappedNight()).toBe(wrappedBefore);
   });
 
   it('is still the converter the library releases after it has wrapped and redeemed', async () => {

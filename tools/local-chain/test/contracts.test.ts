@@ -35,7 +35,7 @@ describe('reading a contract the indexer does not have', () => {
 
   it('refuses its pools rather than report every one empty', async () => {
     await expect(contractBalances(nothingDeployed, ADDRESS)).rejects.toThrow(
-      `the indexer has no contract at ${ADDRESS}`,
+      `No unshielded balances found at contract address '${ADDRESS}'`,
     );
   });
 });

@@ -8,6 +8,7 @@ import { ContractState, type Module, type StateValue } from '@midnight-ntwrk/com
 import { bundledContractModuleProvider } from '@midnightntwrk/midnight-js-bundled-contract-module-provider';
 import {
   createCircuitCallTxInterface,
+  getUnshieldedBalances,
   submitTx,
   type Ledger9CircuitCallTxInterface,
   type Ledger9ContractProviders,
@@ -16,7 +17,6 @@ import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
-  LedgerTransaction,
   SucceedEntirely,
   ZKConfigRegistry,
   type Ledger9FinalizedTxData,
@@ -25,7 +25,6 @@ import {
   type ProofProvider,
   type WalletProvider,
 } from '@midnightntwrk/midnight-js-types';
-import { intentTtl } from '@midnightntwrk/midnight-js-utils';
 import {
   inMemoryPrivateStateProvider,
   type EnvironmentConfiguration,
@@ -33,7 +32,6 @@ import {
 import {
   ContractDeploy,
   ContractState as LedgerContractState,
-  Intent,
   LedgerParameters,
   Transaction,
   type NormalizedCost,
@@ -44,6 +42,7 @@ import {
   converterDeployState,
   converterProblems,
 } from '@native-token-converter/toolchain/released-deploy';
+import { deployTransaction } from '../../../packages/library/src/converter-deploy.js';
 import {
   deployState,
   type Authority,
@@ -57,6 +56,7 @@ export type StatelessContract = Contract<undefined>;
 export type Compiled<C extends StatelessContract> = CompiledContract.CompiledContract<C, undefined>;
 
 export { importCompiledModule } from '@native-token-converter/toolchain/keyed-builds';
+export { deployTransaction } from '../../../packages/library/src/converter-deploy.js';
 
 /** A compiled contract as Midnight.js calls it, the contract that builds its deploy state, and the folder of its keys. */
 export interface ContractBuild<C extends StatelessContract> {
@@ -278,18 +278,6 @@ export type ArgumentlessBuild<C extends StatelessContract> =
 export const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
 
-/** `deploy` in a new transaction for the network of `config`, unproven, which expires at `expires`. Never through
- * Midnight.js's `deployContract`, which always holds the contract by one key. */
-export function deployTransaction(
-  deploy: ContractDeploy,
-  config: MidnightProviders['config'],
-  expires = intentTtl(config),
-): LedgerTransaction<'Unproven', 'v9'> {
-  const intent = Intent.new(expires).addDeploy(deploy);
-  const tx = Transaction.fromParts(config.networkId, undefined, undefined, intent);
-  return LedgerTransaction.seal('v9', 'Unproven', tx);
-}
-
 /** The contract of `build` at `address`. The providers serve every circuit of any contract with no private state,
  * which is all this deploys; Midnight.js types them by one contract's. */
 export function onChain<C extends StatelessContract>(
@@ -416,12 +404,7 @@ export async function contractBalances(
   through: ContractProviders,
   address: string,
 ): Promise<Readonly<Record<string, bigint>>> {
-  const balances = await through.providers.publicDataProvider.queryUnshieldedBalances(address);
-  if (balances === null) {
-    throw new Error(
-      `the indexer has no contract at ${address}; check that it was deployed on this chain`,
-    );
-  }
+  const balances = await getUnshieldedBalances(through.providers.publicDataProvider, address);
   return Object.fromEntries(balances.map(({ tokenType, balance }) => [tokenType, balance]));
 }
 

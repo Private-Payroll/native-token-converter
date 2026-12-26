@@ -22,6 +22,7 @@
     "test",
     "contracts/*/scripts",
     "contracts/*/test",
+    "packages/*/scripts",
     "packages/*/src",
     "packages/*/test",
     "tools/*/src",

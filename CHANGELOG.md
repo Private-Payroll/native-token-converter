@@ -7,6 +7,34 @@ The changes before the first release are the pull requests on `main`.
 
 ## [Unreleased]
 
+### Added
+
+- `wrapRequest` and `redeemRequest` make a request from a token, an amount and one encoded address, and `send` sends it
+  through an application's own Midnight.js providers. One request is one payment, however often it is sent. `landed` asks
+  the chain whether a request landed, and `ConverterError` carries a sentence that can be shown to a person.
+- `poolBalance` reads what the converter holds of a token. `tokenBehind` says which known token a private coin stands for,
+  and `readTokenList` reads a list of tokens.
+- The package carries the released converter's compiled contract and proving keys, in `converter/`, so an application does
+  not compile them. It is about 10 MB to download. `converterOn` gives the address on a network and the hash that pins
+  the keys.
+- `converterDeploy` puts the released converter on a local chain. The library names the converter on `undeployed`,
+  Midnight's id for a local chain.
+- `MOST_IN_ONE_WRAP` is the most one wrap can take. A wrap above it is refused before anything is sent.
+
+### Changed
+
+- The library asks the application for the Midnight packages it uses, as peer dependencies: Midnight.js 6, the wallet
+  SDK's address format and `@midnight-ntwrk/compact-runtime` 0.22.
+
+### Removed
+
+- `checkConverter`. `converterOn` gives the address without asking a chain, and `send` says when no converter is there.
+
+### Security
+
+- A wrap goes only to a shielded address, whose encryption key goes with it, so the coin can be found by the wallet it is
+  for. The nonce is drawn by the library and never chosen by a caller.
+
 ## [0.1.0] - 2026-12-24
 
 The first release. It is for preprod, a test network: the converter is not on mainnet and has not been audited.

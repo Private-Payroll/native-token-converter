@@ -107,7 +107,8 @@ jobs:
       - run: npx vitest run
 
   # Every contract compiled with keys, the chain tests typechecked and linted against those builds, and the compiler's
-  # manifest of each kept, so a build on another machine can be compared with this one.
+  # manifest of each kept, so a build on another machine can be compared with this one. The library, which carries the
+  # converter's build with keys, is packed and installed in an empty folder.
   keys:
     name: keys
     runs-on: ubuntu-latest
@@ -120,6 +121,9 @@ jobs:
         with:
           compile: 'false'
       - run: npm run check:local-chain
+      # A build without keys, compiled after it, must leave the one with keys in the library.
+      - run: npm run compact
+      - run: npm run check:packed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-manifests

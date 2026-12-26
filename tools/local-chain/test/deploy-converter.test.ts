@@ -30,7 +30,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import { Contract } from '../../../contracts/converter/managed/contract/index.js';
 import { compiledContract, type ContractBuild, type ContractProviders } from '../src/contracts.js';
+import { converterOn } from '../../../packages/library/src/released-converter.js';
 import { deployConverter } from '../src/deploy-converter.js';
+import { LOCAL_NETWORK_ID } from '../src/services.js';
 
 const ADDRESS = newestConverter().address;
 const RELEASED_STATE = stateOf(releasedDeploy(ADDRESS));
@@ -275,6 +277,11 @@ describe('deploying the converter', () => {
       /names no converter on the network "mainnet"\. Nothing was sent/,
     );
     expect(submitted).toEqual([]);
+  });
+
+  it('is for the local chain as for any network, because the library names it', () => {
+    // RED WHEN the library's word for a local chain is not the one the local chain runs under.
+    expect(converterOn(LOCAL_NETWORK_ID).address).toBe(ADDRESS);
   });
 
   it('sends the same deploy on a network the library names', async () => {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/** Deploys the converter the library releases, on a local chain or a network the library names it on: always the one
+/** Deploys the converter the library releases, on a network the library names it on: always the one
  * kept deploy, so running it again uses the converter that is there and can never make a second. */
 
 import { join } from 'node:path';
 import type { Constructible } from '../../../packages/library/src/deploy-state.js';
+import { converterOn } from '../../../packages/library/src/released-converter.js';
 import { submitTxAsync } from '@midnightntwrk/midnight-js-contracts';
 import type { FinalizedTxRead, MidnightProvider } from '@midnightntwrk/midnight-js-types';
 import { intentTtl } from '@midnightntwrk/midnight-js-utils';
@@ -17,7 +18,6 @@ import {
 import {
   converterDeployState,
   converterProblems,
-  newestConverter,
   releasedDeploy,
 } from '@native-token-converter/toolchain/released-deploy';
 import {
@@ -36,7 +36,6 @@ import {
   type OnChain,
   type StatelessContract,
 } from './contracts.js';
-import { LOCAL_NETWORK_ID } from './services.js';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 
@@ -126,6 +125,15 @@ async function checkOnChain(through: ContractProviders, address: string): Promis
   }
 }
 
+/** The address of the converter the library names on a network. */
+function releasedAddressOn(networkId: string): string {
+  try {
+    return converterOn(networkId).address;
+  } catch (cause) {
+    throw new Error(`${messageOf(cause)}. Nothing was sent.`, { cause });
+  }
+}
+
 /** Puts the newest converter the library releases on the chain, or uses it when it is already there, sending nothing.
  * Refuses any other network or build before sending, and anything but that converter on the chain. */
 export async function deployConverter<C extends StatelessContract>(
@@ -133,13 +141,7 @@ export async function deployConverter<C extends StatelessContract>(
   build: ArgumentlessBuild<C>,
 ): Promise<DeployedConverter<C>> {
   const plain: ContractBuild<C> = build;
-  const { address, networks } = newestConverter();
-  const { networkId } = through.providers.config;
-  if (networkId !== LOCAL_NETWORK_ID && !networks.includes(networkId)) {
-    throw new Error(
-      `the library names no converter on the network ${JSON.stringify(networkId)}. Nothing was sent.`,
-    );
-  }
+  const address = releasedAddressOn(through.providers.config.networkId);
   const keys = await verifierKeys(plain.contract, plain.buildDirectory);
   const state = await converterDeployState(plain.contract, keys);
   const built = await converterProblems(state.serialize());

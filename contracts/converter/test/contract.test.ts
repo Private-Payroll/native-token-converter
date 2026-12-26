@@ -6,6 +6,7 @@ import { sampleContractAddress } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
 import { Contract, ledger } from '../managed/contract/index.js';
 import { COMPACTC_VERSION } from '@native-token-converter/toolchain';
+import { MOST_IN_ONE_COIN, MOST_IN_ONE_WRAP } from '../../../packages/library/src/requests.js';
 
 interface Argument {
   readonly name: string;
@@ -14,6 +15,7 @@ interface Argument {
     readonly length?: number;
     readonly maxval?: string;
     readonly name?: string;
+    readonly elements?: readonly Argument[];
   };
 }
 interface CircuitInfo {
@@ -28,10 +30,8 @@ interface ContractInfo {
   readonly circuits: readonly CircuitInfo[];
 }
 
-// Every `maxval` is quoted before parsing. A Compact ceiling of 2^64 - 1 does
-// not survive a double: it and 2^64 are the same JavaScript number, so parsing
-// this file normally would make an assertion about the mint ceiling unable to
-// see the off-by-one it exists to catch.
+// Every `maxval` is quoted before parsing: 2^64 - 1 and 2^64 are the same JavaScript number, so a ceiling read as one
+// could not be told from the next.
 const info = JSON.parse(
   readFileSync(
     join(import.meta.dirname, '..', 'managed', 'compiler', 'contract-info.json'),
@@ -39,18 +39,13 @@ const info = JSON.parse(
   ).replace(/"maxval":\s*(\d+)/g, '"maxval": "$1"'),
 ) as ContractInfo;
 
-// The runtime the compiled contract is checked against is the one this package
-// installs, read from where it is pinned rather than written here a second time.
 const manifest = JSON.parse(
   readFileSync(
     join(import.meta.dirname, '..', '..', '..', 'packages', 'library', 'package.json'),
     'utf8',
   ),
-) as { readonly dependencies: Readonly<Record<string, string>> };
+) as { readonly devDependencies: Readonly<Record<string, string>> };
 
-// The language version the source asks for, read from its pragma. The pragma
-// names one exact version, with no range, so the compiled contract can only
-// have been checked against the language this source was written in.
 const pragma = /^pragma language_version ([^;]+);$/m.exec(
   readFileSync(join(import.meta.dirname, '..', 'src', 'NativeTokenConverter.compact'), 'utf8'),
 )?.[1];
@@ -74,10 +69,8 @@ describe('what the deployed contract offers', () => {
     expect(info.circuits.map((each) => each.name).sort()).toEqual(['redeem', 'wrap']);
   });
 
-  // A circuit can spend a coin this contract holds only through the runtime's
-  // input builder and the nullifier it claims, whichever path the spend is on.
-  // Neither appears anywhere in the compiled circuits, so no path of any of them
-  // spends a note this contract keeps, however rarely that path is taken.
+  // A circuit can spend a coin this contract holds only through the runtime's input builder and the nullifier it claims,
+  // so a compiled contract with neither spends none.
   it('has no circuit that spends a shielded coin, on any path', () => {
     const compiled = readFileSync(
       join(import.meta.dirname, '..', 'managed', 'contract', 'index.js'),
@@ -97,7 +90,9 @@ describe('what the deployed contract offers', () => {
   });
 
   it('expects the runtime this package depends on, and no other', () => {
-    expect(info['runtime-version']).toBe(manifest.dependencies['@midnight-ntwrk/compact-runtime']);
+    expect(info['runtime-version']).toBe(
+      manifest.devDependencies['@midnight-ntwrk/compact-runtime'],
+    );
   });
 });
 
@@ -113,7 +108,7 @@ describe('wrap', () => {
 
   it('caps the amount at the protocol mint ceiling, so an over-ceiling wrap cannot be asked for', () => {
     const amount = circuit('wrap').arguments[1];
-    expect(BigInt(amount?.type.maxval ?? '0')).toBe(2n ** 64n - 1n);
+    expect(BigInt(amount?.type.maxval ?? '0')).toBe(MOST_IN_ONE_WRAP);
   });
 
   it('hands the minted coin back to the caller', () => {
@@ -128,6 +123,12 @@ describe('redeem', () => {
       ['coin', 'ShieldedCoinInfo'],
       ['to', 'Either'],
     ]);
+  });
+
+  it('takes a coin of as much as the library lets a redeem be, and no more', () => {
+    const coin = circuit('redeem').arguments[1];
+    const value = coin?.type.elements?.find(({ name }) => name === 'value');
+    expect(BigInt(value?.type.maxval ?? '0')).toBe(MOST_IN_ONE_COIN);
   });
 });
 
