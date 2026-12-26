@@ -49,19 +49,15 @@ trailers, and no address belonging to a person.
 
 ## Releasing the library
 
-1. In one pull request, set the new version in `packages/library/package.json`
-   and move the entries under `[Unreleased]` in `CHANGELOG.md` to a heading with
-   that version and the date.
-2. Once it is merged, tag the merged commit on `main` with `v` and the version,
-   for example `v0.2.0`, and push the tag.
-3. The publishing workflow checks the library again and publishes it to npm with
-   a provenance statement. It refuses a tag that is not the version the library
-   carries, and a tag on a commit that is not on `main`.
+In one pull request, set the new version in `packages/library/package.json` and
+`package-lock.json`, and move the entries under `[Unreleased]` in `CHANGELOG.md`
+to a heading with that version and the date. Merging it releases the library:
+the publishing workflow checks it again, publishes it to npm with a provenance
+statement, and tags the commit with `v` and the version.
 
-A published version cannot be replaced, so a mistake is fixed by publishing the
-next one. npm trusts a workflow to publish only a package that already exists on
-the registry, so the first version is published by hand, from the file this
-workflow packed and checked, and every later one by the steps above.
+A merge that leaves the version as it was publishes nothing. A published version
+cannot be replaced, so a mistake is fixed by releasing the next one. If the
+workflow fails, run its failed jobs again from the Actions page.
 
 ## Releasing a new version of the converter
 

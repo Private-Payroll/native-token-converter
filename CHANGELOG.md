@@ -7,6 +7,8 @@ The changes before the first release are the pull requests on `main`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - `wrapRequest` and `redeemRequest` make a request from a token, an amount and one encoded address, and `send` sends it
