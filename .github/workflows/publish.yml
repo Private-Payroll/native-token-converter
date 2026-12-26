@@ -1,25 +1,25 @@
 name: publish
 
-# Publishes the client library to npm when a version tag is pushed, with a
-# provenance statement that ties the published package to this repository and
-# to the commit it was built from.
+# Publishes the client library to npm when a pull request that raises its
+# version is merged, with a provenance statement that ties the published package
+# to this repository and to the commit it was built from. A merge that leaves the
+# version as it was publishes nothing.
 #
 # No npm token is stored anywhere. npm accepts the publish because the package
 # names this repository and this workflow as its trusted publisher, and checks
-# the short-lived identity GitHub issues to the publishing job. npm can only
-# trust a publisher for a package that already exists on the registry, so the
-# last step fails for the first version, which is published by hand from the
-# file the first job packed; every later one is published here.
+# the short-lived identity GitHub issues to the publishing job.
 #
-# Two jobs, so the identity that can publish never shares a machine with the
-# installs, the compiler download and the tests: the first builds and checks
-# with read access only and hands over one packed file; the second holds the
-# identity, runs no package's install scripts, and publishes that file.
+# The work is split into jobs, so the identity that can publish never shares a
+# machine with the installs, the compiler download and the tests: `version` asks
+# npm whether this version is there; `build` builds and checks with read access
+# only and hands over one packed file; `publish` holds the identity, runs no
+# package's install scripts, and publishes that file; `tag` marks the commit once
+# npm has the package. A job that failed can be run again from the Actions page.
 # Every action is pinned to a commit rather than a tag, because a tag can be
 # moved and this workflow can publish.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: read
@@ -29,18 +29,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Only a clear "not found" from npm means the version is new. Any other
+      # answer stops here, so an npm that is down is never read as one.
+      - name: ask npm whether this version is there
+        id: version
+        run: |
+          name="$(jq -er .name packages/library/package.json)"
+          version="$(jq -er .version packages/library/package.json)"
+          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "https://registry.npmjs.org/$name/$version")"
+          case "$status" in
+            200) new=false ;;
+            404) new=true ;;
+            *) echo "npm answered $status when asked for $name $version; run this job again" >&2; exit 1 ;;
+          esac
+          if [ "$new" = true ] && ! grep -qF "## [$version] - " CHANGELOG.md; then
+            echo "CHANGELOG.md has no heading for $version; add it in a pull request, and merging that publishes" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
+    if: needs.version.outputs.new == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
       node: ${{ steps.node.outputs.version }}
     steps:
-      # The whole history, so the tagged commit can be found on main, and no
-      # token left in the working copy for the installs and the tests below to
-      # find.
+      # No token is left in the working copy for the installs and the tests below
+      # to find.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
           persist-credentials: false
       # At the Node version in .nvmrc.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -50,24 +80,6 @@ jobs:
       - name: read the pinned Node version
         id: node
         run: echo "version=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
-      # A tag that names another version would publish one version under the
-      # name of another, and a published version cannot be replaced.
-      - name: refuse a tag that is not the version the library carries
-        run: |
-          VERSION="v$(node -p "require('./packages/library/package.json').version")"
-          if [ "$GITHUB_REF_NAME" != "$VERSION" ]; then
-            echo "the tag is $GITHUB_REF_NAME and packages/library/package.json says $VERSION; tag the version it carries" >&2
-            exit 1
-          fi
-      # Work reaches main only through a pull request, where the static
-      # analysis and the dependency review ran. A tag on any other commit
-      # would publish work nobody reviewed.
-      - name: refuse a tag on a commit that is not on main
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "the tag $GITHUB_REF_NAME is on a commit that is not on main; tag a commit on main" >&2
-            exit 1
-          fi
       - run: npm ci
       # The library carries the converter's build with keys, and is refused without it.
       - run: npm run compile:keys
@@ -96,3 +108,18 @@ jobs:
           name: package
       - name: publish the file the checks ran on
         run: npm publish ./*.tgz --provenance --access public --ignore-scripts
+
+  tag:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: tag the published commit and name it as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)."
