@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /** Compiles every contract in the repository with proving and verifier keys, then refuses the converter's build unless
- * it is the one the library releases, so every machine that builds it is compared with the same kept deploy. */
+ * it is the one the library releases, and puts it in the library, which cannot be packed without it. */
 
 import { relative, resolve } from 'node:path';
+import {
+  fillConverterFiles,
+  requireWhole,
+} from '../../../packages/library/scripts/converter-files.js';
 import { compileContract } from './compiler.js';
-import { contractSources, keyedBuildDirectory } from './keyed-builds.js';
+import { CONVERTER, contractSources, keyedBuildDirectory } from './keyed-builds.js';
 import { converterBuiltHere, converterProblems } from './released-deploy.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');
@@ -30,4 +34,6 @@ if (problems.length > 0) {
       'released as a new entry in the library, never by editing a released one.',
   );
 }
-console.log('the converter built here is the one the library releases');
+fillConverterFiles(keyedBuildDirectory(resolve(ROOT, CONVERTER.workspace), CONVERTER.name));
+requireWhole();
+console.log('the converter built here is the one the library releases, and the library carries it');

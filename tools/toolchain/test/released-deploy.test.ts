@@ -15,8 +15,8 @@ import {
   sampleSigningKey,
   signatureVerifyingKey,
 } from '@midnight-ntwrk/compact-runtime';
-import { Intent, MaintenanceUpdate, Transaction } from '@midnightntwrk/ledger-v9';
 import {
+  computeSha256Hex,
   parseZkArtifactManifest,
   verifyZkArtifactIntegrity,
 } from '@midnightntwrk/midnight-js-utils';
@@ -50,15 +50,6 @@ function keysOf(state: ContractState): Record<string, Uint8Array> {
 }
 
 const emptyFolder = (): string => mkdtempSync(join(tmpdir(), 'released-deploy-'));
-
-/** A folder holding `bytes` as the deploy kept for `address`. */
-function folderWith(address: string, bytes: Uint8Array): string {
-  const folder = emptyFolder();
-  writeFileSync(join(folder, `${address}.deploy`), bytes);
-  return folder;
-}
-
-const keptBytes = (): Uint8Array => readFileSync(join(RELEASED_FOLDER, `${NEWEST}.deploy`));
 
 /** `state` as the chain would hold it, changed by `change`. */
 function changed(state: ContractState, change: (copy: ContractState) => void): Uint8Array {
@@ -94,8 +85,9 @@ describe('every released address, on every network,', () => {
     expect(new Set(digests).size).toBe(RELEASED_CONVERTERS.length);
   });
 
-  it("has the compiler's manifest of the build it was made from, which names its proving keys", () => {
-    for (const { address } of RELEASED_CONVERTERS) {
+  it("has the compiler's manifest of its build, which the library's hash pins and which names its proving keys", () => {
+    for (const { address, manifestHash } of RELEASED_CONVERTERS) {
+      expect(computeSha256Hex(Buffer.from(keptManifest(address)))).toBe(manifestHash);
       const manifest = parseZkArtifactManifest(keptManifest(address));
       const keys = Object.entries(keysOf(stateOf(releasedDeploy(address))));
       expect(keys.map(([name]) => name).sort()).toEqual(['redeem', 'wrap']);
@@ -115,46 +107,18 @@ describe('every released address, on every network,', () => {
 });
 
 describe('a kept deploy', () => {
-  it('is refused when its file is missing', () => {
-    expect(() => releasedDeploy(NEWEST, emptyFolder())).toThrow(/no deploy this ledger can read/);
+  it('is refused when its file is missing, naming it', () => {
+    expect(() => releasedDeploy(NEWEST, emptyFolder())).toThrow(`${NEWEST}.deploy`);
   });
 
   it('is refused under any address but its own', () => {
     const other = 'ab'.repeat(32);
-    expect(() => releasedDeploy(other, folderWith(other, keptBytes()))).toThrow(
-      `holds the deploy of ${NEWEST}, not of the address it is for`,
+    const folder = emptyFolder();
+    writeFileSync(
+      join(folder, `${other}.deploy`),
+      readFileSync(join(RELEASED_FOLDER, `${NEWEST}.deploy`)),
     );
-  });
-
-  it('is refused when a byte of what it deploys is changed, its address being the hash of that', () => {
-    const kept = keptBytes();
-    const state = releasedDeploy(NEWEST).initialState.serialize();
-    const refused = [];
-    for (let at = 0; at < kept.length; at += 25) {
-      const bytes = Uint8Array.from(kept, (byte, index) => (index === at ? byte ^ 1 : byte));
-      const folder = folderWith(NEWEST, bytes);
-      try {
-        // The few bytes that are not the deploy's, such as the network, leave the same deploy.
-        expect(releasedDeploy(NEWEST, folder).initialState.serialize()).toEqual(state);
-      } catch (error) {
-        expect(String(error)).toMatch(/no deploy this ledger can read|holds the deploy of/);
-        refused.push(at);
-      }
-    }
-    expect(refused.filter((at) => at < state.length)).toHaveLength(Math.ceil(state.length / 25));
-  });
-
-  it('is refused when the file does more than deploy one contract, or nothing', () => {
-    const deploy = releasedDeploy(NEWEST);
-    const holding = (intent: Intent<never, never, never>): Uint8Array =>
-      Transaction.fromParts('undeployed', undefined, undefined, intent).serialize();
-    const none = Intent.new(new Date(0));
-    const two = none.addDeploy(deploy).addDeploy(deploy);
-    const update = none.addMaintenanceUpdate(new MaintenanceUpdate(NEWEST, [], 0n));
-    for (const intent of [none, two, update]) {
-      const folder = folderWith(NEWEST, holding(intent as never));
-      expect(() => releasedDeploy(NEWEST, folder)).toThrow(/something other than one deploy/);
-    }
+    expect(() => releasedDeploy(other, folder)).toThrow(`hold the deploy of ${NEWEST}`);
   });
 });
 

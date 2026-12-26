@@ -106,10 +106,10 @@ export function shieldedCoinInfo(coin: ShieldedCoin): {
   return encodeShieldedCoinInfo({ type: coin.colour, nonce: coin.nonce, value: coin.value });
 }
 
-async function started(provider: MidnightWalletProvider): Promise<LocalWallet> {
+async function started(provider: MidnightWalletProvider, funded = true): Promise<LocalWallet> {
   // A funded wallet is started the way testkit-js starts one, which also
   // registers its NIGHT to generate DUST when it has none, so it can pay fees.
-  await provider.start(true);
+  await provider.start(funded);
   const holdings = async (): Promise<Holdings> => holdingsOf(await syncWallet(provider.wallet));
   return {
     walletProvider: provider,
@@ -148,4 +148,9 @@ export async function genesisWallet(
     );
   }
   return started(await MidnightWalletProvider.build(logger, configuration, seed));
+}
+
+/** A new wallet that holds nothing, with a seed nobody else has. It can receive, and has no DUST to pay a fee with. */
+export async function emptyWallet(configuration: EnvironmentConfiguration): Promise<LocalWallet> {
+  return started(await MidnightWalletProvider.build(logger, configuration), false);
 }

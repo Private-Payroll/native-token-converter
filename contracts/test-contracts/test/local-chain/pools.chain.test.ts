@@ -17,7 +17,7 @@ import {
   type Deployed,
 } from '@native-token-converter/local-chain/contracts';
 import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
-import { shieldedCoinInfo } from '@native-token-converter/local-chain/wallet';
+import { MOST_IN_ONE_WRAP } from '../../../../packages/library/src/requests.js';
 import { converterOnChain } from '../../../converter/test/local-chain/converter-on-chain.js';
 
 type MinterModule = typeof import('../../managed-keys/PublicTokenMinter/contract/index.js');
@@ -112,18 +112,35 @@ describe('one converter holding many pools on a local chain', () => {
   });
 });
 
+describe('a redeem of more than one wrap can take', () => {
+  it('is paid in full from several coins', async () => {
+    const name = randomBytes(32);
+    const user = { bytes: encodeUserAddress(on.wallet.unshieldedAddress) };
+    const [backing] = [
+      await on.measured(call(minter, 'mint', [name, MOST_IN_ONE_WRAP, user]), 'mint most'),
+      await on.measured(call(minter, 'mint', [name, 1n, user]), 'mint one'),
+    ].map(({ result }) => result) as [Uint8Array];
+    const all = MOST_IN_ONE_WRAP + 1n;
+    const token = toHex(backing);
+    await on.wallet.waitFor(`${String(all)} of ${token}`, (held) => held.unshielded[token] === all);
+    await on.wrapToWallet(backing, MOST_IN_ONE_WRAP);
+    await on.wrapToWallet(backing, 1n);
+    expect(await on.pool(backing)).toBe(all);
+    await on.redeem(backing, all, 'redeem all');
+    expect(await on.pool(backing)).toBe(0n);
+    await on.wallet.waitFor(`${String(all)} back`, (held) => held.unshielded[token] === all);
+  });
+});
+
 describe('a redeem from one of many pools on a local chain', () => {
   it('pays the wallet out of the last pool alone', async () => {
     const [other, last] = (await mintColours(2)) as [Uint8Array, Uint8Array];
     await on.wrap(other, WRAPPED, 'wrap 1');
     const wrapped = await on.wrap(last, WRAPPED, 'wrap 2');
-    const coin = await on.walletCoin(wrapped.result.nonce);
+    const coin = await on.walletCoin(wrapped.nonce);
     const holdings = await on.wallet.holdings();
     expect(coin.value).toBe(WRAPPED);
-    await on.measured(
-      call(on.converter, 'redeem', [last, shieldedCoinInfo(coin), on.toUser()]),
-      'redeem 2',
-    );
+    await on.redeem(last, coin.value, 'redeem 2');
     const held = await on.pools();
     expect(held[toHex(last)] ?? 0n).toBe(0n);
     expect(held[toHex(other)]).toBe(WRAPPED);

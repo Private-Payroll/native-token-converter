@@ -2,26 +2,22 @@
 
 // The converter deployed and used on a local chain, held by nobody, for every chain test that needs it.
 
-import { randomBytes } from 'node:crypto';
-import {
-  encodeCoinPublicKey,
-  encodeUserAddress,
-  sampleSigningKey,
-  toHex,
-} from '@midnight-ntwrk/compact-runtime';
+import { sampleSigningKey, toHex } from '@midnight-ntwrk/compact-runtime';
 import {
   createContractMaintenanceTxInterface,
   type Ledger9ContractProviders,
 } from '@midnightntwrk/midnight-js-contracts';
-import { afterAll, beforeAll, expect } from 'vitest';
+import type { WalletProvider } from '@midnightntwrk/midnight-js-types';
+import { MidnightBech32m, UnshieldedAddress } from '@midnightntwrk/wallet-sdk-address-format';
+import { afterAll, beforeAll } from 'vitest';
 import {
-  call,
   contractBalances,
   contractProviders,
   deploy,
   deployedState,
+  measure,
   measurementSummary,
-  type Called,
+  resetClock,
   type ContractBuild,
   type Deployed,
   type Measurement,
@@ -36,23 +32,42 @@ import { chainSession } from '@native-token-converter/local-chain/session';
 import type { LocalWallet, ShieldedCoin } from '@native-token-converter/local-chain/wallet';
 import { converterProblems } from '@native-token-converter/toolchain/released-deploy';
 import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
+import type { RequestStore } from '../../../../packages/library/src/landed.js';
+import { poolBalance } from '../../../../packages/library/src/pools.js';
+import {
+  redeemRequest,
+  walletRecipient,
+  wrapRequest,
+  type ConverterRequest,
+} from '../../../../packages/library/src/requests.js';
+import { send, type ConverterProviders } from '../../../../packages/library/src/send.js';
 import { wrappedColour } from '../../../../packages/library/src/wrapped-colour.js';
+import { OpenRequests } from '../../../../packages/library/test/guide-example.js';
+import { memoryDatabase, shieldedAddress } from '../../../../packages/library/test/made-here.js';
 
 /** The converter declares no private state. */
 export type Converter =
   import('../../managed-keys/NativeTokenConverter/contract/index.js').Contract<undefined>;
 
-/** Thirty-two zero bytes, for the branch of a recipient that is not taken. */
-export const UNUSED = { bytes: new Uint8Array(32) };
-
 /** The key a change to the converter is signed with: nobody's, and not in its committee. */
 export const OUTSIDE_KEY = sampleSigningKey();
 
-/** Either side of a recipient, as the compiled circuits take it. */
-export interface Recipient {
-  is_left: boolean;
-  left: { bytes: Uint8Array };
-  right: { bytes: Uint8Array };
+/** The shielded address of a wallet, as a person gives it. */
+export const shieldedAddressOf = (
+  { walletProvider }: { readonly walletProvider: WalletProvider },
+  networkId: string,
+): string =>
+  shieldedAddress(
+    walletProvider.getCoinPublicKey(),
+    walletProvider.getEncryptionPublicKey(),
+    networkId,
+  );
+
+/** What a request sent through the harness came to. */
+export interface Sent {
+  /** The request's nonce: a wrap's coin has it too. */
+  readonly nonce: string;
+  readonly measurement: Measurement;
 }
 
 /** Every message in an error and the errors it was caused by, outermost first. */
@@ -81,12 +96,17 @@ export class ConverterOnChain {
   #converter: DeployedConverter<Converter> | undefined;
   #build: ContractBuild<Converter> | undefined;
 
-  /** Starts the chain with the genesis wallet `genesisWallet` paying, and deploys the converter. */
-  async start(session: ReturnType<typeof chainSession>, genesisWallet: number): Promise<void> {
+  /** Starts the chain with the genesis wallet `genesisWallet` paying, does `first` on it, and deploys the converter. */
+  async start(
+    session: ReturnType<typeof chainSession>,
+    genesisWallet: number,
+    first?: (on: ConverterOnChain) => Promise<void>,
+  ): Promise<void> {
     const { chain, wallet } = await session.start(genesisWallet);
     this.#chain = chain;
     this.#wallet = wallet;
     this.#build = await converterBuild<Converter>();
+    await first?.(this);
     this.#converter = await this.runDeployment();
     if (this.#converter.measurement !== undefined) {
       this.measurements.push(this.#converter.measurement);
@@ -168,19 +188,23 @@ export class ConverterOnChain {
 
   /** What the pool for `backing` holds on the ledger. */
   async pool(backing: Uint8Array): Promise<bigint> {
-    return (await this.pools())[toHex(backing)] ?? 0n;
+    const { publicDataProvider, config } = this.converter.through.providers;
+    return poolBalance(publicDataProvider, config.networkId, toHex(backing));
   }
 
-  /** The wallet's coin key as a mint recipient: the left branch, the right one unused. */
-  toWallet(): Recipient {
-    const key = { bytes: encodeCoinPublicKey(this.wallet.coinPublicKey) };
-    return { is_left: true, left: key, right: UNUSED };
+  /** The wallet's coin key as a mint recipient, for a call the library does not make. */
+  toWallet(): ReturnType<typeof walletRecipient> {
+    return walletRecipient(this.wallet.coinPublicKey);
   }
 
-  /** The wallet's user address as a payee: the right branch, the left one unused. */
-  toUser(): Recipient {
-    const address = { bytes: encodeUserAddress(this.wallet.unshieldedAddress) };
-    return { is_left: false, left: UNUSED, right: address };
+  /** The wallet's own addresses, private and public, as a person gives them. */
+  addresses(): { readonly shielded: string; readonly unshielded: string } {
+    const { networkId } = this.chain.configuration;
+    const user = new UnshieldedAddress(Buffer.from(this.wallet.unshieldedAddress, 'hex'));
+    return {
+      shielded: shieldedAddressOf(this.wallet, networkId),
+      unshielded: MidnightBech32m.encode(networkId, user).asString(),
+    };
   }
 
   /** `done`, with what it measured kept for the summary under `label`, or the circuit's name. */
@@ -195,23 +219,34 @@ export class ConverterOnChain {
     return result;
   }
 
-  /** Wraps `amount` of `backing` to the wallet's key, and checks the coin is of that pool's colour. */
-  async wrap(
-    backing: Uint8Array,
-    amount: bigint,
-    label?: string,
-  ): Promise<Called<Converter, 'wrap'>> {
-    const wrapped = await this.measured(
-      call(this.converter, 'wrap', [backing, amount, this.toWallet(), randomBytes(32)]),
-      label,
-    );
-    expect(toHex(wrapped.result.color)).toBe(this.colourOf(backing));
-    return wrapped;
+  /** Sends `request` through the library, and measures the transaction it landed in. */
+  async sendRequest(request: ConverterRequest): Promise<Sent> {
+    const { through, address } = this.converter;
+    resetClock(through.clock);
+    const store: RequestStore = new OpenRequests(memoryDatabase());
+    const record = await send(through.providers as ConverterProviders, request, store);
+    const measurement = await measure(request.kind, record, address, through, performance.now());
+    return { nonce: request.nonce, measurement };
   }
 
-  /** Waits until the wallet holds the coin with `nonce`, and returns it. */
-  async walletCoin(nonce: Uint8Array): Promise<ShieldedCoin> {
-    const wanted = toHex(nonce);
+  /** Wraps `amount` of `backing` to the wallet. */
+  async wrap(backing: Uint8Array, amount: bigint, label?: string): Promise<Sent> {
+    const { networkId } = this.chain.configuration;
+    const token = toHex(backing);
+    const request = wrapRequest({ networkId, token, amount, to: this.addresses().shielded });
+    return this.measured(this.sendRequest(request), label);
+  }
+
+  /** Redeems `amount` of the pool for `backing` to the wallet's own public address. */
+  async redeem(backing: Uint8Array, amount: bigint, label?: string): Promise<Sent> {
+    const { networkId } = this.chain.configuration;
+    const token = toHex(backing);
+    const request = redeemRequest({ networkId, token, amount, to: this.addresses().unshielded });
+    return this.measured(this.sendRequest(request), label);
+  }
+
+  /** Waits until the wallet holds the coin with the nonce `wanted`, and returns it. */
+  async walletCoin(wanted: string): Promise<ShieldedCoin> {
     const holdings = await this.wallet.waitFor(`the coin with nonce ${wanted}`, (held) =>
       held.shieldedCoins.some((each) => each.nonce === wanted),
     );
@@ -222,19 +257,22 @@ export class ConverterOnChain {
     return found;
   }
 
-  /** Wraps `amount` of `backing` to the wallet's key, and waits until the wallet holds the coin. */
+  /** Wraps `amount` of `backing` to the wallet, and waits until the wallet holds the coin. */
   async wrapToWallet(backing: Uint8Array, amount: bigint): Promise<ShieldedCoin> {
-    const wrapped = await this.wrap(backing, amount);
-    return this.walletCoin(wrapped.result.nonce);
+    const { nonce } = await this.wrap(backing, amount);
+    return this.walletCoin(nonce);
   }
 }
 
-/** Starts a chain with the converter on it before the file's tests and stops it after them. Each file takes its own
- * genesis wallet, so no two spend the same coins. */
-export function converterOnChain(genesisWallet: number): ConverterOnChain {
+/** Starts a chain with the converter on it before the file's tests and stops it after them. A file may do
+ * something `first`, before the converter is there. */
+export function converterOnChain(
+  genesisWallet: number,
+  first?: (on: ConverterOnChain) => Promise<void>,
+): ConverterOnChain {
   const session = chainSession();
   const on = new ConverterOnChain();
-  beforeAll(() => on.start(session, genesisWallet));
+  beforeAll(() => on.start(session, genesisWallet, first));
   afterAll(async () => {
     console.log(measurementSummary(on.measurements));
     await session.stop();

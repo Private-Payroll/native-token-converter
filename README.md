@@ -181,11 +181,10 @@ npm install native-token-converter
 ```
 
 ```ts
-import { checkConverter, isWrappedNoteOf, wrappedColour } from 'native-token-converter';
+import { converterOn, isWrappedNoteOf, wrappedColour } from 'native-token-converter';
 
-// The converter's address on this network. `isThere` is yours: it asks your own indexer whether a
-// contract is at the address it is given, and answers true or false.
-const converterAddress = await checkConverter('preprod', isThere);
+// The converter's address on this network, from the library's own code. No chain is asked.
+const { address: converterAddress } = converterOn('preprod');
 
 // The colour this converter mints against that backing token.
 const colour = wrappedColour(backingColour, converterAddress);

@@ -9,5 +9,7 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .compactc/
+# The released converter's build, which the package carries.
+packages/library/converter/
 packages/library/LICENSE
 packages/library/README.md

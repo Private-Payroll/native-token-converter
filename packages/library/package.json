@@ -11,20 +11,38 @@
   "engines": {
     "node": ">=22"
   },
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./converter/*": "./converter/*"
   },
   "files": [
+    "converter",
     "dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && cp ../../LICENSE ../../README.md .",
-    "prepack": "npm run build"
+    "prepack": "tsx scripts/converter-files.ts && npm run build"
   },
-  "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.22.0"
+  "peerDependencies": {
+    "@midnight-ntwrk/compact-runtime": "~0.22.0",
+    "@midnightntwrk/midnight-js-contracts": "^6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "^6.0.0",
+    "@midnightntwrk/midnight-js-types": "^6.0.0",
+    "@midnightntwrk/midnight-js-utils": "^6.0.0",
+    "@midnightntwrk/wallet-sdk-address-format": "^4.0.1"
+  },
+  "devDependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/dapp-connector-api": "4.1.0",
+    "@midnightntwrk/midnight-js-contracts": "6.0.0",
+    "@midnightntwrk/midnight-js-fetch-zk-config-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
+    "@midnightntwrk/midnight-js-types": "6.0.0",
+    "@midnightntwrk/midnight-js-utils": "6.0.0",
+    "@midnightntwrk/wallet-sdk-address-format": "4.0.1"
   }
 }

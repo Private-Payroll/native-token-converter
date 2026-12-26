@@ -13,6 +13,7 @@ import {
   Transaction,
 } from '@midnightntwrk/ledger-v9';
 import { ZK_MANIFEST_DIR, ZK_MANIFEST_FILE_NAME } from '@midnightntwrk/midnight-js-utils';
+import { deployFrom } from '../../../packages/library/src/converter-deploy.js';
 import {
   OWNERLESS,
   deployState,
@@ -44,29 +45,10 @@ export function keptManifest(address: string, folder = RELEASED_FOLDER): string 
   return readFileSync(join(folder, `${address}${MANIFEST_SUFFIX}`), 'utf8');
 }
 
-/** The deploy kept for `address`, ready to go into a new transaction, and nothing else the file holds. Refuses a file
- * that is not of one deploy, of the contract at that address. */
+/** The deploy kept for `address`, ready to go into a new transaction. Refuses a file that is not of one deploy, of the
+ * contract at that address. */
 export function releasedDeploy(address: string, folder = RELEASED_FOLDER): ContractDeploy {
-  const file = `${address}${DEPLOY_SUFFIX}`;
-  let kept;
-  try {
-    kept = Transaction.deserialize(
-      'signature',
-      'pre-proof',
-      'pre-binding',
-      readFileSync(join(folder, file)),
-    );
-  } catch (error) {
-    throw new Error(`there is no deploy this ledger can read in ${file}`, { cause: error });
-  }
-  const [deploy, ...others] = [...(kept.intents?.values() ?? [])].flatMap(({ actions }) => actions);
-  if (!(deploy instanceof ContractDeploy) || others.length > 0) {
-    throw new Error(`${file} holds something other than one deploy`);
-  }
-  if (deploy.address !== address) {
-    throw new Error(`${file} holds the deploy of ${deploy.address}, not of the address it is for`);
-  }
-  return deploy;
+  return deployFrom(readFileSync(join(folder, `${address}${DEPLOY_SUFFIX}`)), address);
 }
 
 /** Makes a deploy of `state`, keeps it in `folder` beside `manifest`, and returns its address. Refuses a state already
