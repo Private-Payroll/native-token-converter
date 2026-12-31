@@ -357,6 +357,7 @@ describe('a payment that something stops', () => {
     });
     const store = newStore();
     const request = toSelf(1n);
+    await store.open(request);
     const full = {
       attempts: () => store.attempts(request),
       save: () => Promise.reject(new Error('full')),
