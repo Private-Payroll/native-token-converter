@@ -7,6 +7,26 @@ The changes before the first release are the pull requests on `main`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- `OpenRequests` keeps an application's open requests by the rules that stop one payment from becoming two, over a
+  `RequestDatabase` the application gives it. It takes the place of the example code in the guide.
+- `ConverterError` has `again`: `same` when the same request can be sent again, `no` when the application would only
+  refuse it. A store of your own rejects with `ClosedRequest` for a request it has closed, and
+  with `LostRequest` for one it no longer has.
+
+### Changed
+
+- When an application could not save an attempt, the person is told that they can try the same payment again.
+
+### Security
+
+- An application that copied the store in the guide of 0.2.0 should use `OpenRequests` in its place. Once its database had
+  lost a request, the copied store took the next attempt for the first one, and could let the payment be made twice.
+  `OpenRequests` refuses a request it has lost.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

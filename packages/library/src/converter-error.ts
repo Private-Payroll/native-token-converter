@@ -3,6 +3,7 @@
 /** What a person is told when a request is not known to have landed. */
 
 import { hasErrorCode } from '@midnightntwrk/midnight-js-utils';
+
 import type { ConverterRequest } from './requests.js';
 
 /**
@@ -16,10 +17,32 @@ export class Explained extends Error {
   override readonly name: string = 'Explained';
 }
 
+/** What a store's `save` rejects with for a request it has closed. */
+export class ClosedRequest extends Error {
+  override readonly name = 'ClosedRequest';
+
+  constructor() {
+    super('this request is closed');
+  }
+}
+
+/** What a store rejects with for a request it was given once and holds nothing of. */
+export class LostRequest extends Error {
+  override readonly name = 'LostRequest';
+
+  constructor() {
+    super('nothing is kept for this request: it was never opened, or it was lost');
+  }
+}
+
 /** One that will meet the same request again wherever this application sends it, so it is not told to try again. */
 export class Unsendable extends Explained {
   override readonly name = 'Unsendable';
 }
+
+/** `same`: send this same request again, unless the network was upgraded since it was made. `no`: this application, as it
+ * is now, would only refuse it again. Neither says whether an earlier try was paid. */
+export type Again = 'same' | 'no';
 
 /** What is known when a try ends without its request known to have landed. */
 export interface Failure {
@@ -67,11 +90,14 @@ function needsOf({ kind }: ConverterRequest): string {
   );
 }
 
+/** What `cause` leaves to do with the request. */
+const againAfter = (cause: unknown): Again => (cause instanceof Unsendable ? 'no' : 'same');
+
 /** The sentences for `failure`: each is about what this try did, and stays true whatever happens later. */
 function sentences(failure: Failure): string {
   const { request, stage, sentBefore, cause } = failure;
   const words = wordsOf(failure);
-  const again = !(cause instanceof Unsendable);
+  const again = againAfter(cause) === 'same';
   if (sentBefore || stage === 'finished') {
     return again
       ? `${words}This may have been paid. Try this same payment again; do not start a new one, which could pay a second time.`
@@ -102,6 +128,8 @@ export class ConverterError extends Error {
   readonly txId: string | undefined;
   /** The wallet's own code for what it answered, when it was asked and gave one. */
   readonly walletCode: string | undefined;
+  /** Whether to offer sending this same request again. Never read `no` as not paid. */
+  readonly again: Again;
 
   constructor(failure: Failure) {
     super(sentences(failure), { cause: failure.cause });
@@ -110,6 +138,7 @@ export class ConverterError extends Error {
     this.sentBefore = failure.sentBefore;
     this.txId = failure.txId;
     this.walletCode = failure.stage === 'asked' ? walletCodeOf(failure.cause) : undefined;
+    this.again = againAfter(failure.cause);
   }
 
   /** The request, to be sent again as it is. */

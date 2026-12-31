@@ -18,7 +18,7 @@
     "tools/*"
   ],
   "scripts": {
-    "compact": "tsx contracts/converter/scripts/compile.ts",
+    "compact": "tsx --conditions=native-token-converter-source contracts/converter/scripts/compile.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0",
     "build": "npm run build --workspace packages/library",
@@ -28,13 +28,13 @@
     "self-contained": "tsx scripts/check-self-contained.ts",
     "verify": "npm run format:check && npm run compact && npm run build && npm run self-contained && npm run typecheck && npm run lint && vitest run",
     "pretest": "npm run compact",
-    "compile:keys": "tsx tools/toolchain/src/compile-with-keys.ts",
-    "check:packed": "tsx packages/library/scripts/check-packed.ts",
-    "make:released-deploy": "tsx tools/toolchain/src/make-released-deploy.ts",
-    "local-chain:start": "tsx tools/local-chain/src/cli.ts start",
-    "local-chain:stop": "tsx tools/local-chain/src/cli.ts stop",
+    "compile:keys": "tsx --conditions=native-token-converter-source tools/toolchain/src/compile-with-keys.ts",
+    "check:packed": "tsx --conditions=native-token-converter-source tools/toolchain/src/check-packed.ts",
+    "make:released-deploy": "tsx --conditions=native-token-converter-source tools/toolchain/src/make-released-deploy.ts",
+    "local-chain:start": "tsx --conditions=native-token-converter-source tools/local-chain/src/cli.ts start",
+    "local-chain:stop": "tsx --conditions=native-token-converter-source tools/local-chain/src/cli.ts stop",
     "check:local-chain": "npm run compile:keys && tsc -p tsconfig.local-chain.json && LOCAL_CHAIN_LINT=1 eslint --max-warnings 0 contracts/*/test/local-chain",
-    "test:local-chain": "tsx tools/local-chain/src/cli.ts check && npm run check:local-chain && vitest run --config vitest.local-chain.config.ts"
+    "test:local-chain": "tsx --conditions=native-token-converter-source tools/local-chain/src/cli.ts check && npm run check:local-chain && vitest run --config vitest.local-chain.config.ts"
   },
   "devDependencies": {
     "@eslint/compat": "2.1.1",

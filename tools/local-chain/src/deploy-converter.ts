@@ -4,12 +4,11 @@
  * kept deploy, so running it again uses the converter that is there and can never make a second. */
 
 import { join } from 'node:path';
-import type { Constructible } from '../../../packages/library/src/deploy-state.js';
-import { converterOn } from '../../../packages/library/src/released-converter.js';
+
+import { type ContractDeploy, Transaction } from '@midnightntwrk/ledger-v9';
 import { submitTxAsync } from '@midnightntwrk/midnight-js-contracts';
 import type { FinalizedTxRead, MidnightProvider } from '@midnightntwrk/midnight-js-types';
 import { intentTtl } from '@midnightntwrk/midnight-js-utils';
-import { Transaction, type ContractDeploy } from '@midnightntwrk/ledger-v9';
 import {
   CONVERTER,
   keyedBuild,
@@ -20,20 +19,22 @@ import {
   converterProblems,
   releasedDeploy,
 } from '@native-token-converter/toolchain/released-deploy';
+import { type Constructible, converterOn } from 'native-token-converter';
+
 import {
-  compiledContract,
-  deployTransaction,
-  deployedState,
-  importCompiledModule,
-  measure,
-  messageOf,
-  onChain,
-  resetClock,
   type ArgumentlessBuild,
+  compiledContract,
   type ContractBuild,
   type ContractProviders,
+  deployedState,
+  deployTransaction,
+  importCompiledModule,
+  measure,
   type Measurement,
+  messageOf,
   type OnChain,
+  onChain,
+  resetClock,
   type StatelessContract,
 } from './contracts.js';
 

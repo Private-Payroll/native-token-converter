@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The tests that deploy and call contracts on a local chain. They start or
- * reuse a node, an indexer and a proof server, and prove real transactions,
- * so one file runs at a time and each step is given minutes rather than
- * seconds. The default configuration leaves these files out.
- */
+/** The tests on a local chain, which the default configuration leaves out. They prove real transactions on one shared
+ * node, indexer and proof server, so one file runs at a time and each step is given minutes rather than seconds. */
 
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Leads the library's name to its source, as in vitest.config.ts.
+  ssr: { resolve: { conditions: ['native-token-converter-source'] } },
   test: {
     include: ['contracts/*/test/local-chain/**/*.chain.test.ts'],
     fileParallelism: false,

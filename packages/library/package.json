@@ -1,6 +1,6 @@
 {
   "name": "native-token-converter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Wrap an unshielded Midnight token into a shielded one, and redeem it back, with one pool per backing colour.",
   "license": "Apache-2.0",
   "repository": {
@@ -14,10 +14,32 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "native-token-converter-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./converter/*": "./converter/*"
+    "./converter/*": "./converter/*",
+    "./internal/converter-deploy": {
+      "native-token-converter-source": "./src/converter-deploy.ts"
+    },
+    "./internal/deploy-state": {
+      "native-token-converter-source": "./src/deploy-state.ts"
+    },
+    "./internal/released-converter": {
+      "native-token-converter-source": "./src/released-converter.ts"
+    },
+    "./internal/requests": {
+      "native-token-converter-source": "./src/requests.ts"
+    },
+    "./internal/guide-example": {
+      "native-token-converter-source": "./test/guide-example.ts"
+    },
+    "./internal/made-here": {
+      "native-token-converter-source": "./test/made-here.ts"
+    },
+    "./internal/verifier-key": {
+      "native-token-converter-source": "./test/verifier-key.ts"
+    }
   },
   "files": [
     "converter",
@@ -25,7 +47,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && cp ../../LICENSE ../../README.md .",
-    "prepack": "tsx scripts/converter-files.ts && npm run build"
+    "prepack": "tsx --conditions=native-token-converter-source ../../tools/toolchain/src/converter-files.ts && npm run build"
   },
   "peerDependencies": {
     "@midnight-ntwrk/compact-runtime": "~0.22.0",
@@ -43,6 +65,9 @@
     "@midnightntwrk/midnight-js-protocol": "6.0.0",
     "@midnightntwrk/midnight-js-types": "6.0.0",
     "@midnightntwrk/midnight-js-utils": "6.0.0",
-    "@midnightntwrk/wallet-sdk-address-format": "4.0.1"
+    "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
   }
 }

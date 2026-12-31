@@ -4,12 +4,10 @@
  * it is the one the library releases, and puts it in the library, which cannot be packed without it. */
 
 import { relative, resolve } from 'node:path';
-import {
-  fillConverterFiles,
-  requireWhole,
-} from '../../../packages/library/scripts/converter-files.js';
+
 import { compileContract } from './compiler.js';
-import { CONVERTER, contractSources, keyedBuildDirectory } from './keyed-builds.js';
+import { fillConverterFiles, requireWhole } from './converter-files.js';
+import { contractSources, CONVERTER, keyedBuildDirectory } from './keyed-builds.js';
 import { converterBuiltHere, converterProblems } from './released-deploy.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');

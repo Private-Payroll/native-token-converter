@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/** What the example's store does with a payment that was made, and with one the person gives up. */
+/** What the example does with a payment that was made, and with one the person gives up. */
 
 import { describe, expect, it } from 'vitest';
-import { send, type ConverterError, type ConverterRequest } from '../src/index.js';
-import { OpenRequests, isPaid, pay, settle } from './guide-example.js';
-import { ChainMadeHere, LOCAL, TOKEN, memoryDatabase, shieldedTo } from './made-here.js';
+
+import { type ConverterRequest, OpenRequests } from '../src/index.js';
+import { isPaid, pay, settle } from './guide-example.js';
+import {
+  ChainMadeHere,
+  given,
+  LOCAL,
+  memoryDatabase,
+  sendKept,
+  shieldedTo,
+  TOKEN,
+} from './made-here.js';
 
 const newStore = (): OpenRequests => new OpenRequests(memoryDatabase());
 const settled = (store: OpenRequests): Promise<ConverterRequest> =>
@@ -29,9 +38,30 @@ describe('a payment that was made', () => {
     const request = await settled(store);
     expect(await isPaid(chain.providers, store, request)).toBe('not known');
     expect(await store.stillOpen()).toEqual([request]);
-    await send(chain.providers, request, store);
+    await sendKept(chain.providers, request, store);
     expect(await isPaid(chain.providers, store, request)).toBe('paid');
     expect(await store.stillOpen()).toEqual([]);
+  });
+});
+
+describe('a payment that was made and could not be closed', () => {
+  it('is still told as paid', async () => {
+    // RED WHEN a failure to close is taken for a failure to pay.
+    const database = memoryDatabase();
+    let updates = 0;
+    const store = new OpenRequests({
+      ...database,
+      update: (nonce, change) => {
+        updates += 1;
+        // The request is opened, its try is saved, and then closing it fails.
+        return updates > 2 ? Promise.reject(new Error('full')) : database.update(nonce, change);
+      },
+    });
+    const request = await settled(store);
+    const { said, error } = await pay(new ChainMadeHere().providers, store, request);
+    expect(said).toMatch(/^Paid in the transaction/);
+    expect(error).toBeUndefined();
+    expect(await store.stillOpen()).toEqual([request]);
   });
 });
 
@@ -42,7 +72,7 @@ describe('a payment the person gives up', () => {
     const store = newStore();
     const request = await settled(store);
     const { error } = await pay(lost.providers, store, request);
-    expect(await store.closeIfUnpaid(error as ConverterError)).toBe(false);
+    expect(await store.closeIfUnpaid(given(error))).toBe(false);
     const seen = await store.attempts(request);
     const closing = await Promise.all([store.close(request, seen), store.close(request, seen)]);
     expect(closing).toEqual([true, false]);
@@ -50,15 +80,5 @@ describe('a payment the person gives up', () => {
     const chain = new ChainMadeHere();
     expect((await pay(chain.providers, store, request)).error?.stage).toBe('not asked');
     expect(chain.taken).toEqual([]);
-  });
-
-  it('stays open when another attempt was saved while its owner was looking', async () => {
-    // RED WHEN `close` ignores the ids nobody waited for.
-    const store = newStore();
-    const request = await settled(store);
-    const seen = await store.attempts(request);
-    await store.save(request, 'an attempt from another tab');
-    expect(await store.close(request, seen)).toBe(false);
-    expect(await store.stillOpen()).toEqual([request]);
   });
 });

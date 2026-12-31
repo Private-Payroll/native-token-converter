@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import {
   ContractDeploy,
   Intent,
@@ -11,12 +12,12 @@ import {
   Transaction,
 } from '@midnightntwrk/midnight-js-protocol/v9';
 import { describe, expect, it } from 'vitest';
-import { CONVERTER_FILES } from '../scripts/converter-files.js';
+
 import { converterDeploy, deployFrom } from '../src/converter-deploy.js';
 import { converterOn } from '../src/released-converter.js';
 
 const { address: ADDRESS } = converterOn('undeployed');
-const KEPT = readFileSync(join(CONVERTER_FILES, 'deploy'));
+const KEPT = readFileSync(join(import.meta.dirname, '../converter', ADDRESS, 'deploy'));
 
 describe('the deploy an application sends', () => {
   it('is of the released converter alone, for the network asked, and expires when asked', () => {

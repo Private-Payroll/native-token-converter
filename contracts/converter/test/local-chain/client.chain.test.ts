@@ -6,44 +6,47 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, normalize, resolve } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
+
 import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   createLedger9MidnightProvider,
   createLedger9WalletProvider,
 } from '@midnightntwrk/midnight-js-types';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { emptyWallet, NIGHT, type LocalWallet } from '@native-token-converter/local-chain/wallet';
-import { ConverterError } from '../../../../packages/library/src/converter-error.js';
-import { landed } from '../../../../packages/library/src/landed.js';
-import { converterOn } from '../../../../packages/library/src/released-converter.js';
+import { emptyWallet, type LocalWallet, NIGHT } from '@native-token-converter/local-chain/wallet';
+import { CONVERTERS } from '@native-token-converter/toolchain/converter-files';
 import {
+  ConverterError,
+  converterOn,
+  type ConverterProviders,
+  type ConverterRequest,
+  landed,
+  OpenRequests,
   redeemRequest,
   wrapRequest,
-  type ConverterRequest,
-} from '../../../../packages/library/src/requests.js';
-import { send, type ConverterProviders } from '../../../../packages/library/src/send.js';
+} from 'native-token-converter';
 import {
-  OpenRequests,
   converterKeys,
   describeCoin,
   isPaid,
   pay,
   settle,
   standUp,
-} from '../../../../packages/library/test/guide-example.js';
-import { memoryDatabase } from '../../../../packages/library/test/made-here.js';
+} from 'native-token-converter/internal/guide-example';
+import { memoryDatabase, sendKept } from 'native-token-converter/internal/made-here';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import {
+  type ConverterOnChain,
   converterOnChain,
   errorMessages,
   shieldedAddressOf,
-  type ConverterOnChain,
 } from './converter-on-chain.js';
 
 /** Which of the chain's genesis wallets pays: the converter's own chain test uses it too, and files run one at a time. */
 const GENESIS_WALLET = 0;
-const PACKAGE = resolve(import.meta.dirname, '../../../../packages/library');
+const PACKAGE = dirname(CONVERTERS);
 const BACKING = Buffer.from(NIGHT, 'hex');
 const MAYBE_PAID = /This may have been paid\. Try this same payment again; do not start a new one/;
 
@@ -59,6 +62,8 @@ const changedPaths = new Set<string>();
 /** Which of them were asked for. */
 const servedChanged = new Set<string>();
 let second: LocalWallet;
+
+const on = converterOnChain(GENESIS_WALLET, standUpFirst);
 
 /** The application's providers, with `wallet` paying and the keys read from the package's own folder. */
 function providersFor(wallet: Pick<LocalWallet, 'walletProvider' | 'midnightProvider'>) {
@@ -104,8 +109,6 @@ async function standUpFirst(chain: ConverterOnChain): Promise<void> {
     await standUp(providers, readFileSync(join(PACKAGE, 'converter', address, 'deploy')));
   }
 }
-
-const on = converterOnChain(GENESIS_WALLET, standUpFirst);
 
 beforeAll(async () => {
   second = await emptyWallet(on.chain.configuration);
@@ -190,21 +193,21 @@ describe('a wrap sent by an application', () => {
     const { providers, count } = counted();
     const store = newStore();
     const request = toSelf(500n);
-    const first = await send(providers, request, store);
+    const first = await sendKept(providers, request, store);
     const before = await on.pool(BACKING);
     expect(await isPaid(providers, store, request)).toBe('paid');
-    expect((await send(providers, request, store)).txHash).toBe(first.txHash);
+    expect((await sendKept(providers, request, store)).txHash).toBe(first.txHash);
     expect(count.submitted).toBe(1);
     expect(await on.pool(BACKING)).toBe(before);
   });
 
   it('is refused by the chain a second time from a device that does not know of the first', async () => {
     const request = toSelf(300n);
-    await send(providersFor(on.wallet), request, newStore());
+    await sendKept(providersFor(on.wallet), request);
     const before = await on.pool(BACKING);
     const error = await refusal(
       'the same wrap from a second device',
-      send(providersFor(on.wallet), request, newStore()),
+      sendKept(providersFor(on.wallet), request),
     );
     expect(error.stage).toBe('finished');
     expect(error.message).toMatch(MAYBE_PAID);
@@ -218,8 +221,8 @@ describe('a wrap sent by an application', () => {
     const request = toSelf(200n);
     const before = await on.pool(BACKING);
     const records = await Promise.all([
-      send(providers, request, store),
-      send(providers, request, store),
+      sendKept(providers, request, store),
+      sendKept(providers, request, store),
     ]);
     expect(records[0].txHash).toBe(records[1].txHash);
     expect(await store.attempts(request)).toHaveLength(2);
@@ -248,7 +251,7 @@ describe('a redeem sent by an application', () => {
     const total = held.reduce((sum, value) => sum + value, 0n);
     const amount = (held[0] ?? 0n) + 1n;
     const request = redeemRequest(wanted(amount, on.addresses().unshielded));
-    await send(providersFor(on.wallet), request, newStore());
+    await sendKept(providersFor(on.wallet), request);
     await holding(total - amount);
   });
 
@@ -258,14 +261,14 @@ describe('a redeem sent by an application', () => {
     const store = newStore();
     const request = redeemRequest(wanted(400n, on.addresses().unshielded));
     const total = (await coins()).reduce((sum, value) => sum + value, 0n);
-    const first = await send(providers, request, store);
+    const first = await sendKept(providers, request, store);
     await holding(total - 400n);
     const before = await on.pool(BACKING);
-    expect((await send(providers, request, store)).txHash).toBe(first.txHash);
+    expect((await sendKept(providers, request, store)).txHash).toBe(first.txHash);
     expect(count.submitted).toBe(1);
     const error = await refusal(
       'the same redeem from a second device',
-      send(providers, request, newStore()),
+      sendKept(providers, request),
     );
     expect(error.message).toMatch(MAYBE_PAID);
     expect(errorMessages(error)).toMatch(ALREADY_THERE);
@@ -280,8 +283,8 @@ describe('a redeem sent by an application', () => {
     const request = redeemRequest(wanted(300n, on.addresses().unshielded));
     const before = await on.pool(BACKING);
     const records = await Promise.all([
-      send(providers, request, store),
-      send(providers, request, store),
+      sendKept(providers, request, store),
+      sendKept(providers, request, store),
     ]);
     expect(records[0].txHash).toBe(records[1].txHash);
     expect(await store.attempts(request)).toHaveLength(2);
@@ -291,7 +294,7 @@ describe('a redeem sent by an application', () => {
   it('is refused by a wallet with no DUST, whose owner is told why', async () => {
     const error = await refusal(
       'a redeem from a wallet with no DUST',
-      send(
+      sendKept(
         providersFor(second),
         redeemRequest(wanted(100n, on.addresses().unshielded)),
         newStore(),
@@ -332,7 +335,7 @@ describe('a payment that something stops', () => {
       changedPaths.add(path);
       servedChanged.clear();
       const { providers, count } = counted();
-      const error = await refusal(`a changed ${file}`, send(providers, toSelf(1n), newStore()));
+      const error = await refusal(`a changed ${file}`, sendKept(providers, toSelf(1n)));
       changedPaths.delete(path);
       expect(error.stage).toBe('not asked');
       expect([...servedChanged]).toEqual([path]);
@@ -354,13 +357,14 @@ describe('a payment that something stops', () => {
     });
     const store = newStore();
     const request = toSelf(1n);
+    await store.open(request);
     const full = {
       attempts: () => store.attempts(request),
       save: () => Promise.reject(new Error('full')),
     };
     const error = await refusal(
       'the store refusing',
-      send({ ...providers, walletProvider: counting }, request, full),
+      sendKept({ ...providers, walletProvider: counting }, request, full),
     );
     expect(asked).toBe(0);
     expect(error.stage).toBe('not asked');
@@ -375,12 +379,12 @@ describe('a payment that something stops', () => {
     const before = await on.pool(BACKING);
     const error = await refusal(
       'the wallet closed after it signed',
-      send({ ...providers, midnightProvider: closed }, request, store),
+      sendKept({ ...providers, midnightProvider: closed }, request, store),
     );
     expect(error.stage).toBe('finished');
     expect(error.message).toMatch(MAYBE_PAID);
     expect(await on.pool(BACKING)).toBe(before);
-    await send(providers, request, store);
+    await sendKept(providers, request, store);
     expect(await on.pool(BACKING)).toBe(before + 70n);
   });
 
@@ -399,12 +403,12 @@ describe('a payment that something stops', () => {
       away.watchForTxData(txId, { ...options, maxWaitMs: 60_000 });
     const error = await refusal(
       'the indexer down once it was sent',
-      send({ ...providers, publicDataProvider: goingAway }, request, store),
+      sendKept({ ...providers, publicDataProvider: goingAway }, request, store),
     );
     expect(error.stage).toBe('finished');
     expect(error.message).toMatch(MAYBE_PAID);
     expect(await landed(providers, request, store)).toBeDefined();
-    await send(providers, request, store);
+    await sendKept(providers, request, store);
     expect(await on.pool(BACKING)).toBe(before + 80n);
   });
 });

@@ -7,25 +7,23 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+
 import {
-  ZK_MANIFEST_DIR,
-  ZK_MANIFEST_FILE_NAME,
   assertManifestHash,
   parseZkArtifactManifest,
   verifyZkArtifactIntegrity,
+  ZK_MANIFEST_DIR,
+  ZK_MANIFEST_FILE_NAME,
   type ZkArtifactManifest,
 } from '@midnightntwrk/midnight-js-utils';
-import {
-  RELEASED_FOLDER,
-  keptManifest,
-  newestConverter,
-} from '../../../tools/toolchain/src/released-deploy.js';
+
+import { keptManifest, newestConverter, RELEASED_FOLDER } from './released-deploy.js';
 
 const MANIFEST_PATH = join(ZK_MANIFEST_DIR, ZK_MANIFEST_FILE_NAME);
 const DEPLOY = 'deploy';
@@ -40,8 +38,9 @@ const KEPT_DEPLOY = join(RELEASED_FOLDER, `${RELEASED_ADDRESS}.deploy`);
 const releasedManifest = (): ZkArtifactManifest =>
   parseZkArtifactManifest(keptManifest(RELEASED_ADDRESS));
 
-/** The folder the package carries every converter in, and the released one's own. */
-const CONVERTERS = resolve(import.meta.dirname, '../converter');
+/** The folder the package carries every converter in. */
+export const CONVERTERS = resolve(import.meta.dirname, '../../../packages/library/converter');
+/** The released converter's own folder there. */
 export const CONVERTER_FILES = join(CONVERTERS, RELEASED_ADDRESS);
 
 /** Whether `check` refuses nothing. */

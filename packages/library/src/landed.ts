@@ -5,14 +5,15 @@
 import { Transaction } from '@midnightntwrk/midnight-js-protocol/v9';
 import {
   FailEntirely,
-  SegmentSuccess,
-  SucceedEntirely,
   type FinalizedTxRead,
   type Ledger9FinalizedTxData,
   type LedgerTransaction,
   type MidnightProviders,
+  SegmentSuccess,
+  SucceedEntirely,
 } from '@midnightntwrk/midnight-js-types';
-import { ConverterError, Explained, Unsendable } from './converter-error.js';
+
+import { ConverterError, Explained, LostRequest, Unsendable } from './converter-error.js';
 import { callOf, type ConverterCall, type ConverterRequest } from './requests.js';
 
 /** How long `landed` waits for the indexer, in milliseconds, unless it is told otherwise. */
@@ -21,21 +22,14 @@ const SHORT_WAIT = 5_000;
 /** The longest wait a timer holds, in milliseconds. */
 export const LONGEST_WAIT = 2 ** 31 - 1;
 
-/**
- * Where an application keeps its open requests, by `request.nonce`. These rules are what keeps one payment from becoming
- * two when the application is open twice, or stops half way:
- *
- * - Never remove an id but `error.txId`, and only when no wallet can have finished that try: the `stage` is `not asked`, or
- *   the `walletCode` is `Rejected` or `InsufficientFunds` from a provider that asks only the person's own wallet.
- * - Offer a new request in place of one straight away only when it has no id left, and mark the old one closed in that same
- *   step. Only the step that closed it may make the new one. Otherwise keep sending the old one.
- * - A request that landed keeps its ids.
- */
+/** Where an application keeps its open requests, by `request.nonce`. A store of your own keeps the rules in the guide,
+ * `docs/building-on-the-converter.md`, so that one payment does not become two when it is open twice or stops half way. */
 export interface RequestStore {
-  /** Every id saved for this request, read when asked and never from a copy. */
+  /** Every id saved for this request, read when asked and never from a copy. Rejects when the application's record of the
+   * request cannot be read, and with `LostRequest` when it is gone: no ids means that it was never tried. */
   attempts(request: ConverterRequest): Promise<readonly string[]>;
-  /** Keeps the request with one more id. Resolves only once both would survive a crash, and rejects for a request that
-   * was closed: the wallet is asked nothing until it resolves. */
+  /** Keeps the request with one more id. Resolves only once both would survive a crash, and rejects, with `ClosedRequest`
+   * for a request that was closed: the wallet is asked nothing until it resolves. */
   save(request: ConverterRequest, txId: string): Promise<void>;
 }
 
@@ -114,6 +108,13 @@ export function callOn(
   }
 }
 
+/** What a person is told of a payment whose record is gone: only their wallet can still show it. */
+export const lost = (cause: LostRequest): Unsendable =>
+  new Unsendable(
+    "This application has lost its record of this payment. Look at your wallet's history for it.",
+    { cause },
+  );
+
 /** The ids `store` holds for `request`, or a refusal that is never read as none. */
 export async function attemptsIn(
   store: Pick<RequestStore, 'attempts'>,
@@ -122,9 +123,9 @@ export async function attemptsIn(
   try {
     return [...(await store.attempts(request))];
   } catch (cause) {
-    throw new Explained('This application could not read its own record of this payment.', {
-      cause,
-    });
+    throw cause instanceof LostRequest
+      ? lost(cause)
+      : new Explained('This application could not read its own record of this payment.', { cause });
   }
 }
 

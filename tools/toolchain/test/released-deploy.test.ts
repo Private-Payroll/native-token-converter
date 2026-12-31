@@ -6,26 +6,27 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import {
   ChargedState,
   ContractMaintenanceAuthority,
   ContractOperation,
   ContractState,
-  StateValue,
   sampleSigningKey,
   signatureVerifyingKey,
+  StateValue,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   computeSha256Hex,
   parseZkArtifactManifest,
   verifyZkArtifactIntegrity,
 } from '@midnightntwrk/midnight-js-utils';
+import { Contract } from '@native-token-converter/contract/compiled';
+import { RELEASED_CONVERTERS } from 'native-token-converter';
+import { A_VERIFIER_KEY } from 'native-token-converter/internal/verifier-key';
 import { describe, expect, it } from 'vitest';
-import { Contract } from '../../../contracts/converter/managed/contract/index.js';
-import { RELEASED_CONVERTERS } from '../../../packages/library/src/released-converter.js';
-import { A_VERIFIER_KEY } from '../../../packages/library/test/verifier-key.js';
+
 import {
-  RELEASED_FOLDER,
   converterDeployState,
   converterProblems,
   deployStateDigest,
@@ -34,6 +35,7 @@ import {
   keptManifest,
   newestConverter,
   problemsAgainst,
+  RELEASED_FOLDER,
   releasedDeploy,
   stateOf,
 } from '../src/released-deploy.js';

@@ -5,13 +5,15 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
 import {
   CONVERTER_FILES,
   fillConverterFiles,
   missingFrom,
   requireWhole,
-} from '../scripts/converter-files.js';
+} from '../src/converter-files.js';
 
 const WITHOUT_KEYS = resolve(import.meta.dirname, '../../../contracts/converter/managed');
 const inBuild = (folder: string, files: string[]) => files.map((file) => `${folder}/${file}`);

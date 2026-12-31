@@ -5,13 +5,14 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { ProviderFailedError, submitTx } from '@midnightntwrk/midnight-js-contracts';
 import { FailFallible } from '@midnightntwrk/midnight-js-types';
+import { type Holdings, NIGHT } from '@native-token-converter/local-chain/wallet';
+import { CONVERTER_FILES } from '@native-token-converter/toolchain/converter-files';
+import { converterDeploy, RELEASED_CONVERTERS } from 'native-token-converter';
 import { describe, expect, it } from 'vitest';
-import { NIGHT, type Holdings } from '@native-token-converter/local-chain/wallet';
-import { CONVERTER_FILES } from '../../../../packages/library/scripts/converter-files.js';
-import { converterDeploy } from '../../../../packages/library/src/converter-deploy.js';
-import { RELEASED_CONVERTERS } from '../../../../packages/library/src/released-converter.js';
+
 import { converterOnChain, errorMessages } from './converter-on-chain.js';
 
 /** Which of the chain's genesis wallets pays. Every chain test file takes its own, so no two spend the same coins. */

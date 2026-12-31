@@ -3,10 +3,11 @@
 /** The code in the guide and the README is code these tests run, word for word. */
 
 import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
-import { send, wrapRequest, type ConverterProviders, type RequestStore } from '../src/index.js';
-import { OpenRequests } from './guide-example.js';
-import { ChainMadeHere, LOCAL, TOKEN, memoryDatabase, shieldedTo } from './made-here.js';
+
+import { type ConverterProviders, OpenRequests, send, wrapRequest } from '../src/index.js';
+import { ChainMadeHere, LOCAL, memoryDatabase, shieldedTo, TOKEN } from './made-here.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -19,11 +20,12 @@ const example = read('guide-example.ts').replace("'../src/index.js'", "'native-t
 /** The README's example, run as it is written there. */
 async function readmeExample(
   providers: ConverterProviders,
-  store: RequestStore,
+  store: OpenRequests,
   { networkId, token, to }: { networkId: string; token: string; to: string },
 ): Promise<string> {
-  // One request is one payment. Make it once and keep it. To retry, send the same one again.
+  // One request is one payment. Make it and open it once. To retry, send the same one again.
   const request = wrapRequest({ networkId, token, amount: 1_000_000n, to });
+  await store.open(request);
   const { txHash } = await send(providers, request, store);
   return txHash;
 }

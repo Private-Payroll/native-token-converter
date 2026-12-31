@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/toolchain.ts",
     "./compiler": "./src/compiler.ts",
+    "./converter-files": "./src/converter-files.ts",
     "./keyed-builds": "./src/keyed-builds.ts",
     "./released-deploy": "./src/released-deploy.ts"
   },
@@ -15,6 +16,9 @@
     "@midnight-ntwrk/compact-runtime": "0.22.0",
     "@midnightntwrk/ledger-v9": "1.0.2",
     "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
-    "@midnightntwrk/midnight-js-utils": "6.0.0"
+    "@midnightntwrk/midnight-js-utils": "6.0.0",
+    "@native-token-converter/contract": "0.1.0",
+    "native-token-converter": "0.3.0",
+    "vitest": "4.1.12"
   }
 }

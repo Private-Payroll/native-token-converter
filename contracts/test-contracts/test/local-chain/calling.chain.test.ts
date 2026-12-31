@@ -5,17 +5,21 @@
 
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+
 import { encodeContractAddress, encodeUserAddress, toHex } from '@midnight-ntwrk/compact-runtime';
 import {
-  ScopedTransactionIdentityMismatchError,
-  TxNotWellFormedError,
-  ZswapOutputResolutionError,
-  withContractScopedTransaction,
   type Ledger9ContractProviders,
   type Ledger9TransactionContext,
+  ScopedTransactionIdentityMismatchError,
+  TxNotWellFormedError,
+  withContractScopedTransaction,
+  ZswapOutputResolutionError,
 } from '@midnightntwrk/midnight-js-contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
+import {
+  type Converter,
+  converterOnChain,
+  errorMessages,
+} from '@native-token-converter/contract/converter-on-chain';
 import {
   call,
   compiledContract,
@@ -23,26 +27,22 @@ import {
   contractProviders,
   contractState,
   deploy,
-  importCompiledModule,
   type Deployed,
+  importCompiledModule,
 } from '@native-token-converter/local-chain/contracts';
-import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
-import { NIGHT, shieldedCoinInfo, type Holdings } from '@native-token-converter/local-chain/wallet';
-import {
-  converterOnChain,
-  errorMessages,
-  type Converter,
-} from '../../../converter/test/local-chain/converter-on-chain.js';
+import { type Holdings, NIGHT, shieldedCoinInfo } from '@native-token-converter/local-chain/wallet';
+import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
+import { OWNERLESS } from 'native-token-converter';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-type CallerModule = typeof import('../../managed-keys/CallingContract/contract/index.js');
-type Caller = import('../../managed-keys/CallingContract/contract/index.js').Contract<undefined>;
+import type * as Calling from '../../managed-keys/CallingContract/contract/index.js';
+
+type CallerModule = typeof Calling;
+type Caller = Calling.Contract<undefined>;
 
 const CALLER_BUILD = keyedBuild(join(import.meta.dirname, '..', '..'), 'CallingContract');
 
-/**
- * Which of the chain's genesis wallets pays. Every chain test file takes its
- * own, so no two spend the same coins.
- */
+/** Which of the chain's genesis wallets pays. Every chain test file takes its own, so no two spend the same coins. */
 const GENESIS_WALLET = 2;
 
 /** How much NIGHT each flow wraps and redeems, in its smallest unit. */

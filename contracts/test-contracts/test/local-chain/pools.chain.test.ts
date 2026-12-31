@@ -5,23 +5,24 @@
 
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+
 import { encodeUserAddress, toHex } from '@midnight-ntwrk/compact-runtime';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
+import { converterOnChain } from '@native-token-converter/contract/converter-on-chain';
 import {
   call,
   compiledContract,
   contractProviders,
   deploy,
-  importCompiledModule,
   type Deployed,
+  importCompiledModule,
 } from '@native-token-converter/local-chain/contracts';
-import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
-import { MOST_IN_ONE_WRAP } from '../../../../packages/library/src/requests.js';
-import { converterOnChain } from '../../../converter/test/local-chain/converter-on-chain.js';
+import { keyedBuild } from '@native-token-converter/toolchain/keyed-builds';
+import { MOST_IN_ONE_WRAP, OWNERLESS } from 'native-token-converter';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-type MinterModule = typeof import('../../managed-keys/PublicTokenMinter/contract/index.js');
-type Minter = import('../../managed-keys/PublicTokenMinter/contract/index.js').Contract<undefined>;
+import type * as Minting from '../../managed-keys/PublicTokenMinter/contract/index.js';
+
+type Minter = Minting.Contract<undefined>;
 
 const MINTER_BUILD = keyedBuild(join(import.meta.dirname, '..', '..'), 'PublicTokenMinter');
 
@@ -38,7 +39,7 @@ const on = converterOnChain(GENESIS_WALLET);
 let minter: Deployed<Minter>;
 
 beforeAll(async () => {
-  const module = await importCompiledModule<MinterModule>(MINTER_BUILD);
+  const module = await importCompiledModule<typeof Minting>(MINTER_BUILD);
   minter = await deploy(
     contractProviders(on.wallet, on.chain.configuration, MINTER_BUILD),
     compiledContract<Minter>('PublicTokenMinter', module.Contract, MINTER_BUILD),
@@ -47,10 +48,8 @@ beforeAll(async () => {
   on.measurements.push(minter.measurement);
 });
 
-/**
- * Mints MINTED of `count` colours nobody has minted before to the wallet, and
- * waits until the wallet holds them. Returns the colours, in the order minted.
- */
+/** Mints MINTED of `count` colours nobody has minted before to the wallet, waits until the wallet holds them, and
+ * returns the colours in the order minted. */
 async function mintColours(count: number): Promise<Uint8Array[]> {
   const colours: Uint8Array[] = [];
   for (let each = 0; each < count; each += 1) {

@@ -180,13 +180,15 @@ npm install native-token-converter
 ```ts
 import { send, wrapRequest } from 'native-token-converter';
 
-// One request is one payment. Make it once and keep it. To retry, send the same one again.
+// One request is one payment. Make it and open it once. To retry, send the same one again.
 const request = wrapRequest({ networkId, token, amount: 1_000_000n, to });
+await store.open(request);
 const { txHash } = await send(providers, request, store);
 ```
 
 `networkId` is `preprod`, `providers` are your application's own Midnight.js
-providers, and `store` is where it keeps its open requests. [Building on the
+providers, and `store` is its open requests: an `OpenRequests` over a database of
+your own. [Building on the
 converter](docs/building-on-the-converter.md) shows how to set up both, how to
 redeem, what to do when something goes wrong, and how to find which token a note
 stands for.

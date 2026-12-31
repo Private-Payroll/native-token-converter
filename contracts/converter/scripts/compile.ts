@@ -4,8 +4,9 @@
  * prove, and puts what of the released build that gives in the library. */
 
 import { join, resolve } from 'node:path';
+
 import { compileContract } from '@native-token-converter/toolchain/compiler';
-import { fillConverterFiles } from '../../../packages/library/scripts/converter-files.js';
+import { fillConverterFiles } from '@native-token-converter/toolchain/converter-files';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const SOURCE = join(ROOT, 'src', 'NativeTokenConverter.compact');

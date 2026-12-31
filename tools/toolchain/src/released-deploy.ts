@@ -3,8 +3,9 @@
 /** The kept deploy of every converter the library releases, read from `contracts/converter/released`, and the full
  * comparison of a contract with the converter it holds. A kept deploy names no network and nobody signs it. */
 
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import {
   ContractDeploy,
@@ -13,16 +14,17 @@ import {
   Transaction,
 } from '@midnightntwrk/ledger-v9';
 import { ZK_MANIFEST_DIR, ZK_MANIFEST_FILE_NAME } from '@midnightntwrk/midnight-js-utils';
-import { deployFrom } from '../../../packages/library/src/converter-deploy.js';
+import { deployFrom } from 'native-token-converter/internal/converter-deploy';
 import {
-  OWNERLESS,
-  deployState,
   type Constructible,
-} from '../../../packages/library/src/deploy-state.js';
+  deployState,
+  OWNERLESS,
+} from 'native-token-converter/internal/deploy-state';
 import {
   RELEASED_CONVERTERS,
   type ReleasedConverter,
-} from '../../../packages/library/src/released-converter.js';
+} from 'native-token-converter/internal/released-converter';
+
 import { CONVERTER, importCompiledModule, keyedBuild, verifierKeys } from './keyed-builds.js';
 
 /** Where every kept deploy is, each named by its address, with the compiler's manifest of its build beside it. */
@@ -88,14 +90,14 @@ export function stateOf(deploy: ContractDeploy): ContractState {
  * constructor makes no coins, so the coin key it runs as is never used and is all zeros. */
 export async function converterDeployState(
   contract: Constructible<undefined>,
-  verifierKeys: Readonly<Record<string, Uint8Array>>,
+  keys: Readonly<Record<string, Uint8Array>>,
 ): Promise<ContractState> {
   const built = await deployState({
     contract,
     args: [],
     initialPrivateState: undefined,
     coinPublicKey: '00'.repeat(32),
-    verifierKeys,
+    verifierKeys: keys,
     authority: OWNERLESS,
   });
   return built.state;

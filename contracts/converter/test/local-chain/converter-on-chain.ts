@@ -9,18 +9,17 @@ import {
 } from '@midnightntwrk/midnight-js-contracts';
 import type { WalletProvider } from '@midnightntwrk/midnight-js-types';
 import { MidnightBech32m, UnshieldedAddress } from '@midnightntwrk/wallet-sdk-address-format';
-import { afterAll, beforeAll } from 'vitest';
 import {
   contractBalances,
+  type ContractBuild,
   contractProviders,
   deploy,
+  type Deployed,
   deployedState,
   measure,
+  type Measurement,
   measurementSummary,
   resetClock,
-  type ContractBuild,
-  type Deployed,
-  type Measurement,
 } from '@native-token-converter/local-chain/contracts';
 import {
   converterBuild,
@@ -31,23 +30,25 @@ import type { LocalChain } from '@native-token-converter/local-chain/services';
 import { chainSession } from '@native-token-converter/local-chain/session';
 import type { LocalWallet, ShieldedCoin } from '@native-token-converter/local-chain/wallet';
 import { converterProblems } from '@native-token-converter/toolchain/released-deploy';
-import { OWNERLESS } from '../../../../packages/library/src/deploy-state.js';
-import type { RequestStore } from '../../../../packages/library/src/landed.js';
-import { poolBalance } from '../../../../packages/library/src/pools.js';
 import {
+  type ConverterProviders,
+  OWNERLESS,
+  poolBalance,
+  wrappedColour,
+} from 'native-token-converter';
+import { sendKept, shieldedAddress } from 'native-token-converter/internal/made-here';
+import {
+  type ConverterRequest,
   redeemRequest,
   walletRecipient,
   wrapRequest,
-  type ConverterRequest,
-} from '../../../../packages/library/src/requests.js';
-import { send, type ConverterProviders } from '../../../../packages/library/src/send.js';
-import { wrappedColour } from '../../../../packages/library/src/wrapped-colour.js';
-import { OpenRequests } from '../../../../packages/library/test/guide-example.js';
-import { memoryDatabase, shieldedAddress } from '../../../../packages/library/test/made-here.js';
+} from 'native-token-converter/internal/requests';
+import { afterAll, beforeAll } from 'vitest';
+
+import type { Contract } from '../../managed-keys/NativeTokenConverter/contract/index.js';
 
 /** The converter declares no private state. */
-export type Converter =
-  import('../../managed-keys/NativeTokenConverter/contract/index.js').Contract<undefined>;
+export type Converter = Contract<undefined>;
 
 /** The key a change to the converter is signed with: nobody's, and not in its committee. */
 export const OUTSIDE_KEY = sampleSigningKey();
@@ -223,8 +224,7 @@ export class ConverterOnChain {
   async sendRequest(request: ConverterRequest): Promise<Sent> {
     const { through, address } = this.converter;
     resetClock(through.clock);
-    const store: RequestStore = new OpenRequests(memoryDatabase());
-    const record = await send(through.providers as ConverterProviders, request, store);
+    const record = await sendKept(through.providers as ConverterProviders, request);
     const measurement = await measure(request.kind, record, address, through, performance.now());
     return { nonce: request.nonce, measurement };
   }

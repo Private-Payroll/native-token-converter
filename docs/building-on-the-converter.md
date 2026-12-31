@@ -1,7 +1,7 @@
 # Building on the converter
 
 How to let the people who use your application turn a public Midnight token into a private coin, and turn it back, with
-the `native-token-converter` package, version 0.2.0 or later.
+the `native-token-converter` package, version 0.3.0 or later.
 
 Turning a public token into a private coin is called a wrap. Turning it back is a redeem. Read the
 [README](../README.md) first: it says what the contract does and what it cannot decide for you. This page is about the
@@ -10,7 +10,8 @@ code you write.
 **The converter is on preprod, a test network. It is not on mainnet and has not been audited.**
 
 The code on this page is one small application. It is kept in `packages/library/test/guide-example.ts`, and this
-repository's tests run it on a local chain with real proofs.
+repository's tests run it on a local chain with real proofs. The `./internal/` entries in the package's `exports` are for
+those tests and this repository's tools: importing one from the installed package fails.
 
 ## What you need
 
@@ -60,22 +61,23 @@ Making a proof needs the converter's own proving keys. They are in the package, 
 45 MB on disk. A web page copies the package's `converter` folder into what it serves, and reads it like this:
 
 ```ts
-import { FetchZkConfigProvider } from '@midnightntwrk/midnight-js-fetch-zk-config-provider';
 import { submitTx } from '@midnightntwrk/midnight-js-contracts';
+import { FetchZkConfigProvider } from '@midnightntwrk/midnight-js-fetch-zk-config-provider';
+
 import {
-  ConverterError,
   converterDeploy,
+  ConverterError,
   converterOn,
+  type ConverterProviders,
+  type ConverterRequest,
   landed,
+  type OpenRequests,
   poolBalance,
   readTokenList,
   redeemRequest,
   send,
   tokenBehind,
   wrapRequest,
-  type ConverterProviders,
-  type ConverterRequest,
-  type RequestStore,
 } from 'native-token-converter';
 
 /** The converter's keys, from the package's `converter/` folder served by the application at `origin`. */
@@ -122,101 +124,29 @@ Each change must be one database transaction, finished only when it would surviv
 If this data is lost, your application no longer knows what was sent. So wherever you offer a new payment to someone with
 nothing saved, tell them to look at their wallet's history first if they have paid before.
 
-```ts
-/** One open request, as the application keeps it. */
-export interface Entry {
-  readonly request: ConverterRequest;
-  readonly txIds: readonly string[];
-  readonly closed: boolean;
-}
+The package's `OpenRequests` keeps your requests in that database, by the rules below. Make one with
+`new OpenRequests(database)`, where `database` is a `RequestDatabase`: three functions of yours. An entry is
+`{ request, txIds, closed }`, stored under its request's `nonce`.
 
-/** The application's database. `update` changes one entry in one transaction and resolves once it is written. */
-export interface Database {
-  get(nonce: string): Promise<Entry | undefined>;
-  all(): Promise<readonly Entry[]>;
-  update(nonce: string, change: (entry: Entry | undefined) => Entry): Promise<void>;
-}
+| function                | what it does                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `get(nonce)`            | gives the entry as it is now, or `undefined`                                                                                                                 |
+| `all()`                 | gives every entry                                                                                                                                            |
+| `update(nonce, change)` | reads the entry, gives it to `change`, and writes what comes back, all in one transaction. If `change` throws, it writes nothing and rejects with that error |
 
-/** The application's open requests. */
-export class OpenRequests implements RequestStore {
-  readonly #database: Database;
+If an entry is there and cannot be read, reject. Never answer that there is none.
 
-  constructor(database: Database) {
-    this.#database = database;
-  }
+These rules stop one payment from becoming two when your application is open in two tabs, or stops half way. If you keep
+requests in a store of your own, it must follow them too:
 
-  /** Keeps a request the person has just settled, before anything is sent. */
-  async open(request: ConverterRequest): Promise<void> {
-    await this.#database.update(
-      request.nonce,
-      (entry) => entry ?? { request, txIds: [], closed: false },
-    );
-  }
-
-  /** The requests to offer when the application starts, before a new one. */
-  async stillOpen(): Promise<readonly ConverterRequest[]> {
-    return (await this.#database.all())
-      .filter(({ closed }) => !closed)
-      .map(({ request }) => request);
-  }
-
-  async attempts(request: ConverterRequest): Promise<readonly string[]> {
-    return (await this.#database.get(request.nonce))?.txIds ?? [];
-  }
-
-  async save(request: ConverterRequest, txId: string): Promise<void> {
-    await this.#database.update(request.nonce, (entry) => {
-      if (entry?.closed === true) {
-        throw new Error('this request is closed');
-      }
-      return { request, txIds: [...(entry?.txIds ?? []), txId], closed: false };
-    });
-  }
-
-  /** Closes a request that cannot have been paid, and says whether this call closed it: only then may its place be taken
-   * by a new one. For a wallet provider that asks the person's own wallet and nobody else. */
-  async closeIfUnpaid({ request, stage, txId, walletCode }: ConverterError): Promise<boolean> {
-    const unfinished =
-      stage === 'not asked' || walletCode === 'Rejected' || walletCode === 'InsufficientFunds';
-    let closedHere = false;
-    await this.#database.update(request.nonce, (entry) => {
-      const txIds = (entry?.txIds ?? []).filter((id) => !(unfinished && id === txId));
-      closedHere = entry?.closed !== true && txIds.length === 0;
-      return { request, txIds, closed: entry?.closed === true || closedHere };
-    });
-    return closedHere;
-  }
-
-  /** Closes a request that was paid, or that the person gives up. `seen` is what `attempts` answered before anybody
-   * looked for the payment. Says whether this call closed it: it does not when another attempt was saved since. */
-  async close(request: ConverterRequest, seen: readonly string[]): Promise<boolean> {
-    let closedHere = false;
-    await this.#database.update(request.nonce, (entry) => {
-      const txIds = entry?.txIds ?? [];
-      closedHere = entry?.closed !== true && txIds.every((id) => seen.includes(id));
-      return { request, txIds, closed: entry?.closed === true || closedHere };
-    });
-    return closedHere;
-  }
-
-  /** Closes a request known to be paid, so it is not offered again. One left open by a failure here is found paid the
-   * next time the application starts. */
-  async closePaid(request: ConverterRequest): Promise<void> {
-    await this.attempts(request)
-      .then((ids) => this.close(request, ids))
-      .catch(() => false);
-  }
-}
-```
-
-These rules stop one payment from becoming two when your application is open in two tabs, or stops half way:
-
-- Remove a saved id only as `closeIfUnpaid` does: the one id in the error, and only when no wallet can have finished that
-  attempt.
+- Remove a saved id only when it is the one in the error, `error.txId`, and no wallet can have finished that attempt: the
+  error's `stage` is `not asked`, or its `walletCode` is `Rejected` or `InsufficientFunds`.
 - Replace a request straight away only when it has no ids left. When it has some, follow the steps under
   [The person wants to change the payment](#the-person-wants-to-change-the-payment).
 - Either way, close the old request first. Make the new one only if this call was the one that closed it.
-- Refuse to save an attempt for a closed request.
+- Refuse to save an attempt for a closed request, with the package's `ClosedRequest` error.
+- Keep an entry for a request when it is made, and at no other time. A request with no entry later was lost, and its earlier
+  attempts with it: refuse it, with the package's `LostRequest` error. Never treat it as one that was not tried.
 - Close a request once it is known to be paid, and keep its ids.
 
 ### Sending
@@ -299,14 +229,15 @@ second one.
 When `send` cannot tell you that the payment was made, it throws a `ConverterError`. Its `message` is written for the
 person paying, so show it as it is. The other fields are for your code:
 
-| field        | what it tells you                                                                                                                                                                                              |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stage`      | `not asked`: the wallet was not asked to pay in this attempt. `asked`: the wallet was asked and gave no finished payment back. `finished`: the wallet finished the payment, and what became of it is not known |
-| `sentBefore` | whether there may be an earlier attempt at the same request                                                                                                                                                    |
-| `txId`       | the id this attempt saved                                                                                                                                                                                      |
-| `walletCode` | the wallet's own code, such as `Rejected`, when it gave one                                                                                                                                                    |
-| `request`    | the request, to send again                                                                                                                                                                                     |
-| `cause`      | the error underneath, for you and not for the person. A missing or changed key file shows here                                                                                                                 |
+| field        | what it tells you                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stage`      | `not asked`: the wallet was not asked to pay in this attempt. `asked`: the wallet was asked and gave no finished payment back. `finished`: the wallet finished the payment, and what became of it is not known                                                                                 |
+| `sentBefore` | whether there may be an earlier attempt at the same request                                                                                                                                                                                                                                    |
+| `txId`       | the id this attempt saved                                                                                                                                                                                                                                                                      |
+| `walletCode` | the wallet's own code, such as `Rejected`, when it gave one                                                                                                                                                                                                                                    |
+| `again`      | `same`: offer to send this same request again. `no`: your application, as it is now, would refuse it again, because the request is closed or lost, was made for another network or cannot be used. When the message says it may have been paid, look for the payment before you make a new one |
+| `request`    | the request, to send again                                                                                                                                                                                                                                                                     |
+| `cause`      | the error underneath, for you and not for the person. A missing or changed key file shows here                                                                                                                                                                                                 |
 
 `stage` is about this attempt only. An earlier one may still be paid, so never decide from `stage` alone to start again.
 
@@ -323,6 +254,8 @@ true answer is enough.
 - **It answers false, and the entry in your database is closed.** Another window has already dealt with this payment. Show
   the person their payments, and make no new one from here.
 - **It answers false, and the entry is not closed.** The first payment might still be made. Use the steps below.
+- **It throws.** Your database failed, or it has lost this request. The first payment might still be made. Use the steps
+  below, from the moment it threw.
 
 The quick way is only for a wallet provider that asks the person's own wallet and nobody else. If yours also asks someone
 else to pay the fee, use the steps below.
@@ -338,6 +271,14 @@ In every other case the first payment might still be made. To change the amount 
 4. If they want a new payment, first call `store.close(request, ids)` with the ids from step 1. Make the new request only
    if it answers true. If it answers false, another attempt was made or another window has dealt with it: look at the
    request again before you do anything.
+
+If your database has lost the request, or fails, there are no ids to keep in step 1: wait all the same, and look in step 2 at
+the wallet alone. Before a new request, ask `store.attempts(request)` once more:
+
+- It answers with no ids: call `store.close(request, [])`, and make the new one only if that answers true.
+- It answers with ids: begin again at step 1 with them.
+- It rejects with `LostRequest`: there is nothing to close, and the new request can be made.
+- It rejects with anything else: your database is still failing, so make no new one yet.
 
 ### What your application must not do
 

@@ -47,13 +47,20 @@ branch.
 A commit message here says what changed, not who changed it: no attribution
 trailers, and no address belonging to a person.
 
+## Importing the library here
+
+Code outside `packages/library` imports the library by its name. A script that
+does so runs as `tsx --conditions=native-token-converter-source`, which leads
+that name to the source instead of the last build.
+
 ## Releasing the library
 
-In one pull request, set the new version in `packages/library/package.json` and
-`package-lock.json`, and move the entries under `[Unreleased]` in `CHANGELOG.md`
-to a heading with that version and the date. Merging it releases the library:
-the publishing workflow checks it again, publishes it to npm with a provenance
-statement, and tags the commit with `v` and the version.
+In one pull request, set the new version in `packages/library/package.json`, in
+each workspace that depends on it and in `package-lock.json`, and move the
+entries under `[Unreleased]` in `CHANGELOG.md` to a heading with that version and
+the date. Merging it releases the library: the publishing workflow checks it
+again, publishes it to npm with a provenance statement, and tags the commit with
+`v` and the version.
 
 A merge that leaves the version as it was publishes nothing. A published version
 cannot be replaced, so a mistake is fixed by releasing the next one. If the
