@@ -5,25 +5,27 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { versionString } from '@midnight-ntwrk/compact-runtime';
 import {
   CostModel,
   LedgerParameters,
+  type ProvingProvider,
   Transaction,
   ZswapChainState,
   ZswapSecretKeys,
 } from '@midnightntwrk/midnight-js-protocol/v9';
 import {
+  createLedger9MidnightProvider,
+  createLedger9WalletProvider,
   LedgerTransaction,
+  type SegmentStatus,
   SerializedContractState,
   SerializedLedgerParameters,
   SerializedZswapChainState,
   SucceedEntirely,
-  WatchTimeoutError,
-  createLedger9MidnightProvider,
-  createLedger9WalletProvider,
-  type SegmentStatus,
   type TxStatus,
+  WatchTimeoutError,
 } from '@midnightntwrk/midnight-js-types';
 import {
   MidnightBech32m,
@@ -32,11 +34,13 @@ import {
   ShieldedEncryptionPublicKey,
   UnshieldedAddress,
 } from '@midnightntwrk/wallet-sdk-address-format';
-import { CONVERTER_FILES } from '../scripts/converter-files.js';
+
 import { deployFrom } from '../src/converter-deploy.js';
+import { type KeptRequest, OpenRequests, type RequestDatabase } from '../src/index.js';
+import type { RequestStore } from '../src/landed.js';
 import { converterOn } from '../src/released-converter.js';
-import type { ConverterProviders } from '../src/send.js';
-import type { Database, Entry } from './guide-example.js';
+import type { ConverterRequest } from '../src/requests.js';
+import { type ConverterProviders, send } from '../src/send.js';
 
 export type Finalized = LedgerTransaction<'Finalized', 'v9'>;
 export type Unbound = LedgerTransaction<'Unbound', 'v9'>;
@@ -68,9 +72,8 @@ export function shieldedTo(seed: number, networkId = LOCAL): string {
 export const unshieldedTo = (byte: number, networkId = LOCAL): string =>
   MidnightBech32m.encode(networkId, new UnshieldedAddress(Buffer.alloc(32, byte))).asString();
 
-/** A database in memory, whose every update is one step. */
-export function memoryDatabase(): Database {
-  const entries = new Map<string, Entry>();
+/** A database in memory, whose every update is one step, over `entries`. */
+export function memoryDatabase(entries = new Map<string, KeptRequest>()): RequestDatabase {
   return {
     get: (nonce) => Promise.resolve(entries.get(nonce)),
     all: () => Promise.resolve([...entries.values()]),
@@ -80,6 +83,39 @@ export function memoryDatabase(): Database {
       }),
   };
 }
+
+/** `send` for a request the application keeps first, as every application must. */
+export async function sendKept(
+  providers: ConverterProviders,
+  request: ConverterRequest,
+  store: RequestStore = new OpenRequests(memoryDatabase()),
+): ReturnType<typeof send> {
+  if (store instanceof OpenRequests) {
+    await store.open(request);
+  }
+  return send(providers, request, store);
+}
+
+/** `value`, which this test has made sure is there. */
+export function given<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('nothing was given');
+  }
+  return value;
+}
+
+/** Whether `value` holds every provider an application gives `send`. A test reads only the parts of each made here. */
+const areProviders = (value: unknown): value is ConverterProviders =>
+  typeof value === 'object' &&
+  value !== null &&
+  [
+    'config',
+    'publicDataProvider',
+    'zkConfigProvider',
+    'proofProvider',
+    'walletProvider',
+    'midnightProvider',
+  ].every((name) => name in value);
 
 /** An error with a code, as a wallet connector throws. */
 export const walletError = (code: string | undefined, message: string): Error =>
@@ -94,14 +130,17 @@ const PROTOCOL = 2_001_300;
 /** An empty proof, as the ledger writes one. */
 const NO_PROOF = new Uint8Array(Buffer.from('midnight:proof-versioned:\u0001\u0000', 'latin1'));
 
-const released = deployFrom(readFileSync(join(CONVERTER_FILES, 'deploy')), CONVERTER).initialState;
+const released = deployFrom(
+  readFileSync(join(import.meta.dirname, '../converter', CONVERTER, 'deploy')),
+  CONVERTER,
+).initialState;
 
 /** What a test changes about the chain and the wallet made here. */
 export interface Changes {
   readonly networkId?: string;
   /** Whether the chain has the converter. */
   readonly there?: boolean;
-  readonly prove?: () => Promise<never>;
+  readonly prove?: () => Promise<void>;
   /** What the wallet does with a payment, given how it would have finished it. */
   readonly balance?: (tx: Unbound, finish: (tx: Unbound) => Finalized) => Promise<Finalized>;
   /** What the node does with a transaction, given how it would have taken it. */
@@ -168,8 +207,8 @@ export class ChainMadeHere {
       ),
       zswapChainState: SerializedZswapChainState.fromBytes('v9', new ZswapChainState().serialize()),
     };
-    const verifierKey = (circuit: string) => released.operation(circuit)?.verifierKey;
-    const prover = {
+    const verifierKey = (circuit: string) => given(released.operation(circuit)).verifierKey;
+    const prover: ProvingProvider = {
       check: () => Promise.resolve(Array<undefined>(CHECKED).fill(undefined)),
       prove: () => Promise.resolve(NO_PROOF),
       lookupKey: (location: string) =>
@@ -185,7 +224,7 @@ export class ChainMadeHere {
     };
     const finish = (tx: Unbound): Finalized =>
       LedgerTransaction.seal('v9', 'Finalized', tx.deserialize({ v9: Transaction }).bind());
-    return {
+    const made: unknown = {
       config: { networkId, ttlSeconds: 3600 },
       publicDataProvider: {
         queryLatestProtocolVersion: () => Promise.resolve(PROTOCOL),
@@ -206,7 +245,7 @@ export class ChainMadeHere {
         proveTx: async (tx: LedgerTransaction<'Unproven', 'v9'>) => {
           await prove?.();
           const unproven = tx.deserialize({ v9: Transaction });
-          const proven = await unproven.prove(prover as never, CostModel.initialCostModel());
+          const proven = await unproven.prove(prover, CostModel.initialCostModel());
           return LedgerTransaction.seal('v9', 'Unbound', proven);
         },
       },
@@ -219,6 +258,10 @@ export class ChainMadeHere {
         const take = (): string => this.land(tx);
         return submit?.(tx, take) ?? Promise.resolve(take());
       }),
-    } as unknown as ConverterProviders;
+    };
+    if (!areProviders(made)) {
+      throw new Error('a provider is missing');
+    }
+    return made;
   }
 }

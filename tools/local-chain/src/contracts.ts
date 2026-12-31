@@ -3,51 +3,47 @@
 /** Deploys any compiled contract that has no private state, witnesses or constructor arguments, calls its circuits, and
  * measures every transaction as the ledger does. */
 
-import { CompiledContract, type Contract } from '@midnightntwrk/compact-js';
 import { ContractState, type Module, type StateValue } from '@midnight-ntwrk/compact-runtime';
+import { CompiledContract, type Contract } from '@midnightntwrk/compact-js';
+import {
+  ContractDeploy,
+  ContractState as LedgerContractState,
+  LedgerParameters,
+  type NormalizedCost,
+  type SyntheticCost,
+  Transaction,
+} from '@midnightntwrk/ledger-v9';
 import { bundledContractModuleProvider } from '@midnightntwrk/midnight-js-bundled-contract-module-provider';
 import {
   createCircuitCallTxInterface,
   getUnshieldedBalances,
-  submitTx,
   type Ledger9CircuitCallTxInterface,
   type Ledger9ContractProviders,
+  submitTx,
 } from '@midnightntwrk/midnight-js-contracts';
 import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
-  SucceedEntirely,
-  ZKConfigRegistry,
   type Ledger9FinalizedTxData,
   type MidnightProvider,
   type MidnightProviders,
   type ProofProvider,
+  SucceedEntirely,
   type WalletProvider,
+  ZKConfigRegistry,
 } from '@midnightntwrk/midnight-js-types';
 import {
-  inMemoryPrivateStateProvider,
   type EnvironmentConfiguration,
+  inMemoryPrivateStateProvider,
 } from '@midnightntwrk/testkit-js';
-import {
-  ContractDeploy,
-  ContractState as LedgerContractState,
-  LedgerParameters,
-  Transaction,
-  type NormalizedCost,
-  type SyntheticCost,
-} from '@midnightntwrk/ledger-v9';
 import { importCompiledModule, verifierKeys } from '@native-token-converter/toolchain/keyed-builds';
 import {
   converterDeployState,
   converterProblems,
 } from '@native-token-converter/toolchain/released-deploy';
-import { deployTransaction } from '../../../packages/library/src/converter-deploy.js';
-import {
-  deployState,
-  type Authority,
-  type Constructible,
-} from '../../../packages/library/src/deploy-state.js';
+import { type Authority, type Constructible, deployState } from 'native-token-converter';
+import { deployTransaction } from 'native-token-converter/internal/converter-deploy';
 
 /** A compiled contract with no private state, which is every contract this deploys. */
 export type StatelessContract = Contract<undefined>;
@@ -56,7 +52,7 @@ export type StatelessContract = Contract<undefined>;
 export type Compiled<C extends StatelessContract> = CompiledContract.CompiledContract<C, undefined>;
 
 export { importCompiledModule } from '@native-token-converter/toolchain/keyed-builds';
-export { deployTransaction } from '../../../packages/library/src/converter-deploy.js';
+export { deployTransaction } from 'native-token-converter/internal/converter-deploy';
 
 /** A compiled contract as Midnight.js calls it, the contract that builds its deploy state, and the folder of its keys. */
 export interface ContractBuild<C extends StatelessContract> {
@@ -177,9 +173,9 @@ export function contractProviders(
       : {
           contractModuleProvider: bundledContractModuleProvider(
             new Map(
-              callees.map(({ address, buildDirectory }) => [
-                address,
-                () => importCompiledModule<Module>(buildDirectory),
+              callees.map((callee) => [
+                callee.address,
+                () => importCompiledModule<Module>(callee.buildDirectory),
               ]),
             ),
           ),
@@ -278,19 +274,26 @@ export type ArgumentlessBuild<C extends StatelessContract> =
 export const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
 
-/** The contract of `build` at `address`. The providers serve every circuit of any contract with no private state,
- * which is all this deploys; Midnight.js types them by one contract's. */
+/** Types `providers` as Midnight.js wants them, by one contract's circuits: these serve every circuit of any contract
+ * with no private state, which is all this deploys. */
+const serve = <C extends StatelessContract>(
+  providers: MidnightProviders,
+): providers is Ledger9ContractProviders<C> =>
+  ['publicDataProvider', 'proofProvider', 'walletProvider', 'midnightProvider'].every(
+    (name) => name in providers,
+  );
+
+/** The contract of `build` at `address`. */
 export function onChain<C extends StatelessContract>(
   through: ContractProviders,
   build: ContractBuild<C>,
   address: string,
 ): OnChain<C> {
-  const callTx = createCircuitCallTxInterface(
-    through.providers as Ledger9ContractProviders<C>,
-    build.compiled,
-    address,
-    undefined,
-  );
+  const { providers } = through;
+  if (!serve<C>(providers)) {
+    throw new Error('a provider is missing');
+  }
+  const callTx = createCircuitCallTxInterface(providers, build.compiled, address, undefined);
   return { callTx, address, through };
 }
 

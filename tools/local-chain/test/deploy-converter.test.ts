@@ -6,36 +6,45 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import {
+  type Binding,
   ContractDeploy,
   CostModel,
   LedgerParameters,
-  Transaction,
-  type Binding,
   type Proof,
   type SignatureEnabled,
+  Transaction,
 } from '@midnightntwrk/ledger-v9';
 import {
   LedgerTransaction,
   SucceedEntirely,
   WatchTimeoutError,
 } from '@midnightntwrk/midnight-js-types';
+import { Contract } from '@native-token-converter/contract/compiled';
 import {
   keptManifest,
   newestConverter,
   releasedDeploy,
   stateOf,
 } from '@native-token-converter/toolchain/released-deploy';
+import { converterOn } from 'native-token-converter';
 import { describe, expect, it } from 'vitest';
-import { Contract } from '../../../contracts/converter/managed/contract/index.js';
+
 import { compiledContract, type ContractBuild, type ContractProviders } from '../src/contracts.js';
-import { converterOn } from '../../../packages/library/src/released-converter.js';
 import { deployConverter } from '../src/deploy-converter.js';
 import { LOCAL_NETWORK_ID } from '../src/services.js';
 
 const ADDRESS = newestConverter().address;
 const RELEASED_STATE = stateOf(releasedDeploy(ADDRESS));
+
+const hasKeys = (value: unknown): value is { keys: Record<string, unknown> } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'keys' in value &&
+  typeof value.keys === 'object' &&
+  value.keys !== null;
 
 /** The converter's contract and the keys it was released with, or with `wrapKeyOf`'s in place of the wrap circuit's, and
  * a manifest that vouches for them unless `vouched` is false. */
@@ -43,7 +52,10 @@ function releasedBuild(wrapKeyOf = 'wrap', vouched = true): ContractBuild<Contra
   const folder = mkdtempSync(join(tmpdir(), 'converter-build-'));
   mkdirSync(join(folder, 'keys'));
   mkdirSync(join(folder, 'compiler'));
-  const manifest = JSON.parse(keptManifest(ADDRESS)) as { keys: Record<string, unknown> };
+  const manifest: unknown = JSON.parse(keptManifest(ADDRESS));
+  if (!hasKeys(manifest)) {
+    throw new Error('the kept manifest names no keys');
+  }
   if (vouched) {
     manifest.keys['wrap.verifier'] = manifest.keys[`${wrapKeyOf}.verifier`];
   }
@@ -95,6 +107,14 @@ interface Chain {
   readonly prove?: () => Promise<never>;
 }
 
+/** Whether `value` holds every provider a deploy goes through. Each is made only as far as these tests read it. */
+const areProviders = (value: unknown): value is ContractProviders['providers'] =>
+  typeof value === 'object' &&
+  value !== null &&
+  ['config', 'publicDataProvider', 'proofProvider', 'walletProvider', 'midnightProvider'].every(
+    (name) => name in value,
+  );
+
 /** Providers on a chain made here, whose indexer knows of the converter's address only, every transaction its wallet was
  * handed, and the address of every deploy in them. */
 function chainWhere(chain: Chain): {
@@ -114,7 +134,7 @@ function chainWhere(chain: Chain): {
     submittedAt: undefined as number | undefined,
   };
   const eras = { supportedEras: ['v9'] };
-  const providers = {
+  const providers: unknown = {
     config: { networkId: chain.networkId ?? 'undeployed', ttlSeconds: 3600 },
     publicDataProvider: {
       queryLatestProtocolVersion: () => Promise.resolve(2_001_300),
@@ -177,7 +197,10 @@ function chainWhere(chain: Chain): {
       },
     },
   };
-  return { through: { providers, clock } as unknown as ContractProviders, submitted, sent };
+  if (!areProviders(providers)) {
+    throw new Error('a provider is missing');
+  }
+  return { through: { providers, clock }, submitted, sent };
 }
 
 describe('deploying the converter', () => {

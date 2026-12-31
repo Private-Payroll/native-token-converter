@@ -4,24 +4,30 @@
  * chain tests show the same with real proofs, a node and a wallet. */
 
 import { inspect } from 'node:util';
-import { Transaction } from '@midnightntwrk/midnight-js-protocol/v9';
+
 import { ErrorCodes } from '@midnightntwrk/dapp-connector-api';
+import { Transaction } from '@midnightntwrk/midnight-js-protocol/v9';
 import { LedgerTransaction, WatchTimeoutError } from '@midnightntwrk/midnight-js-types';
 import { describe, expect, it } from 'vitest';
-import { ConverterError, DECLINED as DECLINED_CODES } from '../src/converter-error.js';
+
+import {
+  ClosedRequest,
+  ConverterError,
+  DECLINED as DECLINED_CODES,
+} from '../src/converter-error.js';
 import type { RequestStore } from '../src/landed.js';
-import { redeemRequest, wrapRequest, type ConverterRequest } from '../src/requests.js';
-import { send } from '../src/send.js';
-import { OpenRequests } from './guide-example.js';
+import { OpenRequests } from '../src/open-requests.js';
+import { type ConverterRequest, redeemRequest, wrapRequest } from '../src/requests.js';
 import {
   ChainMadeHere,
+  type Changes,
   LOCAL,
-  TOKEN,
   memoryDatabase,
+  sendKept,
   shieldedTo,
+  TOKEN,
   unshieldedTo,
   walletError,
-  type Changes,
 } from './made-here.js';
 
 const MAYBE_PAID =
@@ -53,7 +59,7 @@ async function refusalOf(sending: Promise<unknown>): Promise<ConverterError> {
 /** `send` on a chain changed by `changes`, and what it told. */
 async function refused(changes: Changes, request = wrap(), store: RequestStore = newStore()) {
   const chain = new ChainMadeHere(changes);
-  const error = await refusalOf(send(chain.providers, request, store));
+  const error = await refusalOf(sendKept(chain.providers, request, store));
   return { chain, error, request, store };
 }
 
@@ -71,7 +77,7 @@ describe('a request that is sent', () => {
     for (const request of [wrap(), redeem()]) {
       const chain = new ChainMadeHere();
       const store = newStore();
-      const record = await send(chain.providers, request, store);
+      const record = await sendKept(chain.providers, request, store);
       expect(chain.taken).toHaveLength(1);
       expect(record.tx).toBe(chain.taken[0]);
       expect(await store.attempts(request)).toEqual([record.txId]);
@@ -88,14 +94,14 @@ describe('a request that is sent', () => {
         return finish(tx);
       },
     });
-    const record = await send(chain.providers, request, store);
+    const record = await sendKept(chain.providers, request, store);
     expect(atTheWallet).toEqual([record.txId]);
   });
 
   it('is watched for until its transaction would expire', async () => {
     const chain = new ChainMadeHere();
     const before = Date.now();
-    await send(chain.providers, wrap(), newStore());
+    await sendKept(chain.providers, wrap());
     const [watched] = chain.waits;
     // The ledger keeps an expiry in whole seconds.
     expect(watched?.maxWaitMs).toBeGreaterThan(3_590_000 - (Date.now() - before));
@@ -110,7 +116,7 @@ describe('a request that is sent', () => {
       },
     });
     const config = { networkId: LOCAL, ttlSeconds: 1 };
-    await send({ ...chain.providers, config }, wrap(), newStore());
+    await sendKept({ ...chain.providers, config }, wrap());
     expect(chain.waits.map(({ maxWaitMs }) => maxWaitMs)).toEqual([60_000]);
   });
 
@@ -131,7 +137,7 @@ describe('a request that is sent', () => {
           return answer();
         },
       });
-      await send(chain.providers, wrap(), newStore());
+      await sendKept(chain.providers, wrap());
       expect(chain.taken).toHaveLength(1);
     }
     // RED WHEN a late rejection is nobody's: the test run ends on an unhandled one.
@@ -144,8 +150,8 @@ describe('a request that is sent again', () => {
     const request = wrap();
     const store = newStore();
     const chain = new ChainMadeHere();
-    const first = await send(chain.providers, request, store);
-    const again = await send(chain.providers, request, store);
+    const first = await sendKept(chain.providers, request, store);
+    const again = await sendKept(chain.providers, request, store);
     expect(again.txHash).toBe(first.txHash);
     expect(chain.taken).toHaveLength(1);
     expect(await store.attempts(request)).toHaveLength(1);
@@ -156,7 +162,7 @@ describe('a request that is sent again', () => {
     const store = newStore();
     await refused({ submit: () => Promise.reject(new Error('the node is away')) }, request, store);
     const chain = new ChainMadeHere();
-    const record = await send(chain.providers, request, store);
+    const record = await sendKept(chain.providers, request, store);
     const ids = await store.attempts(request);
     expect(ids).toHaveLength(2);
     expect(ids.at(-1)).toBe(record.txId);
@@ -194,8 +200,8 @@ describe('a request in two tabs that share a store', () => {
       },
     });
     const records = await Promise.all([
-      send(chain.providers, request, store),
-      send(chain.providers, request, store),
+      sendKept(chain.providers, request, store),
+      sendKept(chain.providers, request, store),
     ]);
     expect(chain.taken).toHaveLength(1);
     expect(records[0].txHash).toBe(records[1].txHash);
@@ -237,8 +243,8 @@ describe('a request in two tabs that share a store', () => {
         },
       },
     };
-    const second = send(refusing, request, store);
-    const first = await send(chain.providers, request, store);
+    const second = sendKept(refusing, request, store);
+    const first = await sendKept(chain.providers, request, store);
     cancelled.open();
     expect((await second).txHash).toBe(first.txHash);
   });
@@ -249,13 +255,13 @@ describe('a request in two tabs that share a store', () => {
     const proving = gate();
     let asked = 0;
     const slow = new ChainMadeHere({
-      prove: () => proving.opened as Promise<never>,
+      prove: () => proving.opened,
       balance: (tx, finish) => {
         asked += 1;
         return Promise.resolve(finish(tx));
       },
     });
-    const first = refusalOf(send(slow.providers, request, store));
+    const first = refusalOf(sendKept(slow.providers, request, store));
     const { error } = await refused(
       { balance: () => Promise.reject(walletError('Rejected', 'no')) },
       request,
@@ -268,7 +274,7 @@ describe('a request in two tabs that share a store', () => {
     expect(stopped.stage).toBe('not asked');
     expect(stopped.sentBefore).toBe(false);
     expect(stopped.message).toBe(
-      `This application did not save this attempt: its storage failed, or this payment was already replaced by another. ${PAID_NOTHING}`,
+      `This application has closed this payment: it was made, or it was given up for another. ${PAID_NOTHING}`,
     );
   });
 
@@ -309,6 +315,7 @@ describe('a try that never reached the wallet', () => {
       sentBefore: false,
       txId: undefined,
       walletCode: undefined,
+      again: 'same',
       message: TRY_AGAIN,
     });
     expect(error.request).toBe(request);
@@ -320,6 +327,7 @@ describe('a try that never reached the wallet', () => {
     expect(error.message).toBe(
       `This payment is for the network ${LOCAL}, and this application is on preprod. ${PAID_NOTHING}`,
     );
+    expect(error.again).toBe('no');
     expect(chain.taken).toEqual([]);
   });
 
@@ -330,7 +338,7 @@ describe('a try that never reached the wallet', () => {
       queryBlock: () => Promise.reject(walletError('ECONNREFUSED', 'the indexer is away')),
     };
     const providers = { ...chain.providers, publicDataProvider };
-    const error = await refusalOf(send(providers, wrap(), newStore()));
+    const error = await refusalOf(sendKept(providers, wrap()));
     expect(error).toMatchObject({ stage: 'not asked', walletCode: undefined, message: TRY_AGAIN });
   });
 
@@ -345,21 +353,29 @@ describe('a try that never reached the wallet', () => {
   it('is one whose request was changed since it was made', async () => {
     const { error } = await refused({}, { ...wrap(), amount: '0' });
     expect(error.message).toMatch(/An amount is a whole number above zero/);
+    expect(error.again).toBe('no');
     expect(error.stage).toBe('not asked');
   });
 
   it('is one the store would not save, or did not keep', async () => {
-    const stores: [RequestStore, RegExp][] = [
+    const stores: [RequestStore, RegExp, ConverterError['again']][] = [
       [
         { attempts: () => Promise.resolve([]), save: () => Promise.reject(new Error('full')) },
-        /did not save this attempt/,
+        /could not save this attempt/,
+        'same',
       ],
       [
         { attempts: () => Promise.resolve([]), save: () => Promise.resolve() },
         /saved this attempt and then could not find it/,
+        'same',
+      ],
+      [
+        { attempts: () => Promise.resolve([]), save: () => Promise.reject(new ClosedRequest()) },
+        /has closed this payment/,
+        'no',
       ],
     ];
-    for (const [store, sentence] of stores) {
+    for (const [store, sentence, again] of stores) {
       let asked = false;
       const { error } = await refused(
         {
@@ -374,6 +390,7 @@ describe('a try that never reached the wallet', () => {
       expect(asked).toBe(false);
       expect(error.stage).toBe('not asked');
       expect(error.message).toMatch(sentence);
+      expect(error.again).toBe(again);
       // An id the store may have kept and no wallet was asked about, which may therefore be removed.
       expect(error.txId).toMatch(/^[0-9a-f]{66}$/);
     }
@@ -398,7 +415,9 @@ describe('a store that cannot be read', () => {
     return {
       attempts: (request) => {
         reads += 1;
-        return reads >= from ? Promise.reject(new Error('locked')) : store.attempts(request);
+        return reads >= from
+          ? Promise.reject(new Error('locked'))
+          : store.open(request).then(() => store.attempts(request));
       },
       save: (request, txId) => store.save(request, txId),
     };
@@ -436,7 +455,12 @@ describe('a wallet that gave no finished payment', () => {
       expect(error.message).toContain('The wallet said: the reason.');
       expect(error.message).toMatch(/You can try this same payment again\.$/);
       expect(error.message).not.toMatch(/may have been paid|second|separate/);
-      expect(error).toMatchObject({ stage: 'asked', sentBefore: false, walletCode: code });
+      expect(error).toMatchObject({
+        stage: 'asked',
+        sentBefore: false,
+        walletCode: code,
+        again: 'same',
+      });
       expect(error.cause).toBe(answer);
       expect(await store.attempts(request)).toEqual([error.txId]);
     }
@@ -448,6 +472,7 @@ describe('a wallet that gave no finished payment', () => {
         balance: () => Promise.reject(walletError(code, 'the reason')),
       });
       expect(error.message).toContain(NOT_FINISHED);
+      expect(error.again).toBe('same');
       expect(error.message).toMatch(/a new one would be a separate payment\.$/);
       expect(error.walletCode).toBe(code);
     }
@@ -509,7 +534,12 @@ describe('a payment the wallet finished', () => {
     const { error, chain } = await refused({
       submit: () => Promise.reject(walletError('Rejected', 'no')),
     });
-    expect(error).toMatchObject({ stage: 'finished', sentBefore: false, walletCode: undefined });
+    expect(error).toMatchObject({
+      stage: 'finished',
+      sentBefore: false,
+      walletCode: undefined,
+      again: 'same',
+    });
     expect(error.message).toBe(MAYBE_PAID);
     expect(chain.waits.map(({ maxWaitMs }) => maxWaitMs).at(-1)).toBe(60_000);
   });
@@ -521,7 +551,7 @@ describe('a payment the wallet finished', () => {
         return Promise.reject(new Error('the connection was lost'));
       },
     });
-    await send(chain.providers, wrap(), newStore());
+    await sendKept(chain.providers, wrap());
     expect(chain.taken).toHaveLength(1);
   });
 
@@ -543,13 +573,13 @@ describe('a payment the wallet finished', () => {
   }
 
   it("is not sent when it is another request's", async () => {
-    const other = await send(new ChainMadeHere().providers, wrap(), newStore());
+    const other = await sendKept(new ChainMadeHere().providers, wrap());
     await givenBack(() => Promise.resolve(other.tx));
   });
 
   it('is not sent when it is the same request under an id that was not saved', async () => {
     const request = wrap();
-    const other = await send(new ChainMadeHere().providers, request, newStore());
+    const other = await sendKept(new ChainMadeHere().providers, request);
     await givenBack(() => Promise.resolve(other.tx), request);
   });
 

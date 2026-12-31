@@ -3,32 +3,35 @@
 /** When a request is said to have landed, and that nothing else ever is. */
 
 import { toHex } from '@midnight-ntwrk/compact-runtime';
-import { Transaction, ZswapOutput } from '@midnightntwrk/midnight-js-protocol/v9';
+import { type Effects, Transaction, ZswapOutput } from '@midnightntwrk/midnight-js-protocol/v9';
 import {
   FailEntirely,
   FailFallible,
+  type Ledger9FinalizedTxData,
   SegmentFail,
+  type SegmentStatus,
   SegmentSuccess,
   SucceedEntirely,
-  type SegmentStatus,
 } from '@midnightntwrk/midnight-js-types';
 import { describe, expect, it } from 'vitest';
+
 import { ConverterError } from '../src/converter-error.js';
-import { holds, landed, requireLanded, type RequestStore } from '../src/landed.js';
-import { callOf, redeemRequest, wrapRequest, type ConverterRequest } from '../src/requests.js';
-import { send } from '../src/send.js';
+import { holds, landed, type RequestStore, requireLanded } from '../src/landed.js';
+import { OpenRequests } from '../src/open-requests.js';
+import { callOf, type ConverterRequest, redeemRequest, wrapRequest } from '../src/requests.js';
 import { wrappedColour } from '../src/wrapped-colour.js';
-import { OpenRequests } from './guide-example.js';
 import {
-  CONVERTER,
   ChainMadeHere,
-  LOCAL,
-  TOKEN,
-  memoryDatabase,
-  shieldedTo,
-  unshieldedTo,
   type Changes,
+  CONVERTER,
   type Finalized,
+  given,
+  LOCAL,
+  memoryDatabase,
+  sendKept,
+  shieldedTo,
+  TOKEN,
+  unshieldedTo,
 } from './made-here.js';
 
 const wrap = (): ConverterRequest =>
@@ -45,7 +48,7 @@ const holding = (...ids: string[]): Pick<RequestStore, 'attempts'> => ({
 async function sent(request: ConverterRequest, changes: Changes = {}) {
   const chain = new ChainMadeHere(changes);
   const store = new OpenRequests(memoryDatabase());
-  const record = await send(chain.providers, request, store).catch(() => undefined);
+  const record = await sendKept(chain.providers, request, store).catch(() => undefined);
   const [txId = ''] = await store.attempts(request);
   return { chain, store, record, txId };
 }
@@ -66,7 +69,7 @@ describe('a request that landed', () => {
   it('is found by any one of its ids, whatever the others come to', async () => {
     const request = wrap();
     const { chain, txId } = await sent(request);
-    const other = await send(chain.providers, wrap(), new OpenRequests(memoryDatabase()));
+    const other = await sendKept(chain.providers, wrap());
     const found = await landed(chain.providers, request, holding('gone', other.txId, txId));
     expect(found?.txId).toBe(txId);
   });
@@ -109,19 +112,25 @@ describe('a request that is not known to have landed', () => {
     const type = toHex(wrappedColour(Buffer.from(TOKEN, 'hex'), CONVERTER));
     const coin = { type, nonce: toHex(nonce), value };
     const { commitment } = ZswapOutput.newContractOwned(coin, 0, CONVERTER);
-    const effects = (raw: string, amount: bigint) =>
-      ({
-        claimedShieldedReceives: [commitment],
-        claimedUnshieldedSpends: new Map([
+    const effects = (raw: string, amount: bigint): Effects => ({
+      claimedNullifiers: [],
+      claimedShieldedReceives: [commitment],
+      claimedShieldedSpends: [],
+      claimedContractCalls: [],
+      shieldedMints: new Map(),
+      unshieldedMints: new Map(),
+      unshieldedInputs: new Map(),
+      unshieldedOutputs: new Map(),
+      claimedUnshieldedSpends: new Map([
+        [
           [
-            [
-              { tag: 'unshielded', raw },
-              { tag: 'user', address: toHex(right.bytes) },
-            ],
-            amount,
+            { tag: 'unshielded', raw },
+            { tag: 'user', address: toHex(right.bytes) },
           ],
-        ]),
-      }) as never;
+          amount,
+        ],
+      ]),
+    });
     expect(call.isIn(effects(TOKEN, 5n))).toBe(true);
     expect(call.isIn(effects('ab'.repeat(32), 5n))).toBe(false);
     expect(call.isIn(effects(TOKEN, 4n))).toBe(false);
@@ -136,23 +145,31 @@ describe('a request that is not known to have landed', () => {
 });
 
 describe('a transaction applied in part', () => {
-  /** A record of `tx`, applied in part, with `segments`. */
-  const inPart = (tx: Finalized, segments: Map<number, SegmentStatus> | undefined) =>
-    ({ era: 'v9', status: FailFallible, tx, txHash: 'hash', segmentStatusMap: segments }) as never;
+  /** `record`, had its transaction been `tx`, applied in part, with `segments`. */
+  const inPart = (
+    record: Ledger9FinalizedTxData,
+    tx: Finalized,
+    segments: Map<number, SegmentStatus> | undefined,
+  ): Ledger9FinalizedTxData => ({
+    ...record,
+    tx,
+    status: FailFallible,
+    segmentStatusMap: segments,
+  });
 
   it('has landed a call that had no part able to fail, even with no list of its parts', async () => {
     const request = wrap();
-    const { record } = await sent(request);
-    const tx = record?.tx as Finalized;
+    const record = given((await sent(request)).record);
+    const { tx } = record;
     for (const segments of [undefined, new Map(segmentsOf(tx).map((id) => [id, SegmentFail]))]) {
-      expect(requireLanded(inPart(tx, segments), callOf(request))).toBeDefined();
+      expect(requireLanded(inPart(record, tx, segments), callOf(request))).toBeDefined();
     }
   });
 
   it('has landed a call with a part able to fail only when that part is known to have applied', async () => {
     const request = wrap();
-    const { record } = await sent(request);
-    const tx = record?.tx as Finalized;
+    const record = given((await sent(request)).record);
+    const { tx } = record;
     const [segment = 0] = segmentsOf(tx);
     // The ledger puts this call wholly in the part that cannot fail, so one that can is written by hand.
     const split = (address = CONVERTER): Finalized => {
@@ -169,22 +186,30 @@ describe('a transaction applied in part', () => {
         fallibleTranscript: effects,
       };
       const intents = new Map([[segment, { actions: [action] }]]);
-      return { deserialize: () => ({ intents }) } as unknown as Finalized;
+      const deserialize = () => ({ intents });
+      return new Proxy(tx, {
+        get(whole, name) {
+          const own: unknown = Reflect.get(whole, name);
+          return name === 'deserialize' ? deserialize : own;
+        },
+      });
     };
     const call = callOf(request);
     // Such a payment is sent like any other: refusing it would lock its owner out.
     expect(holds(split(), call)).toBe(true);
     expect(holds(split('cd'.repeat(32)), call)).toBe(false);
     const applied = new Map([[segment, SegmentSuccess]]);
-    expect(requireLanded(inPart(split(), applied), call)).toBeDefined();
+    expect(requireLanded(inPart(record, split(), applied), call)).toBeDefined();
     for (const segments of [
       undefined,
       new Map<number, SegmentStatus>([[segment, SegmentFail]]),
       new Map<number, SegmentStatus>([[segment + 1, SegmentSuccess]]),
     ]) {
-      expect(() => requireLanded(inPart(split(), segments), call)).toThrow(/does not show this/);
+      expect(() => requireLanded(inPart(record, split(), segments), call)).toThrow(
+        /does not show this/,
+      );
     }
-    const whole = { era: 'v9', status: SucceedEntirely, tx: split(), txHash: 'hash' } as never;
+    const whole: Ledger9FinalizedTxData = { ...record, status: SucceedEntirely, tx: split() };
     expect(requireLanded(whole, call)).toBeDefined();
   });
 });
@@ -194,14 +219,19 @@ describe('asking whether a request landed', () => {
     const { chain } = await sent(wrap());
     const unreadable = { attempts: () => Promise.reject(new Error('locked')) };
     const elsewhere = { ...chain.providers, config: { networkId: 'preprod', ttlSeconds: 60 } };
-    for (const [asking, sentence] of [
-      [landed(chain.providers, wrap(), unreadable), /could not read its own record/],
-      [landed(elsewhere, wrap(), holding('id')), /is for the network undeployed/],
+    for (const [asking, sentence, again] of [
+      [landed(chain.providers, wrap(), unreadable), /could not read its own record/, 'same'],
+      [landed(elsewhere, wrap(), holding('id')), /is for the network undeployed/, 'no'],
     ] as const) {
       const error: unknown = await asking.catch((thrown: unknown) => thrown);
       expect(error).toBeInstanceOf(ConverterError);
       expect(String(error)).toMatch(sentence);
-      expect(error).toMatchObject({ stage: 'not asked', sentBefore: true, txId: undefined });
+      expect(error).toMatchObject({
+        stage: 'not asked',
+        sentBefore: true,
+        txId: undefined,
+        again,
+      });
       expect(String(error)).toContain('This may have been paid.');
     }
   });

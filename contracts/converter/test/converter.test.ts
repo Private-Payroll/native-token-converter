@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The contract, run.
- *
- * These go through the compiled circuits and read the ledger effects they
- * produce, so what is checked is what the chain would be asked to do: which
- * colour came in, which colour went out, how much of each, and to whom. Each
- * refusal is checked by its own message, so a test passes only when the check
- * it names is the one that refused.
- */
+/** The contract, run: which colour and how much each compiled circuit asks the ledger to move, and to whom. Each refusal
+ * is checked by its own message, so a test passes only when the check it names is the one that refused. */
 
 import {
+  type ChargedState,
+  type CircuitContext,
   createCircuitContext,
+  createConstructorContext,
+  type Effects,
   encodeCoinPublicKey,
   encodeContractAddress,
+  type EncodedZswapLocalState,
   encodeRawTokenType,
   encodeUserAddress,
   hasCoinCommitment,
   sampleContractAddress,
   sampleRawTokenType,
   sampleUserAddress,
+  type TokenType,
 } from '@midnight-ntwrk/compact-runtime';
+import { isWrappedNoteOf, wrappedColour } from 'native-token-converter';
 import { beforeEach, describe, expect, it } from 'vitest';
+
 import { Contract } from '../managed/contract/index.js';
-import { isWrappedNoteOf, wrappedColour } from '../../../packages/library/src/wrapped-colour.js';
 
 interface Coin {
   readonly nonce: Uint8Array;
@@ -36,32 +36,6 @@ interface Recipient {
   readonly is_left: boolean;
   readonly left: { readonly bytes: Uint8Array };
   readonly right: { readonly bytes: Uint8Array };
-}
-
-/** A shielded output a circuit created: a coin, and who it went to. */
-interface ShieldedOutput {
-  readonly coinInfo: Coin;
-  readonly recipient: Recipient;
-}
-
-/** The shielded coins a circuit took in and put out. */
-interface ZswapState {
-  readonly inputs: readonly Coin[];
-  readonly outputs: readonly ShieldedOutput[];
-}
-
-/** The ledger bookkeeping a circuit asks for, as the runtime reports it. */
-interface Effects {
-  readonly claimedNullifiers: readonly string[];
-  readonly claimedShieldedReceives: readonly string[];
-  readonly claimedShieldedSpends: readonly string[];
-  readonly shieldedMints: Map<string, bigint>;
-  readonly unshieldedInputs: Map<{ raw: string }, bigint>;
-  readonly unshieldedOutputs: Map<{ raw: string }, bigint>;
-  readonly claimedUnshieldedSpends: Map<
-    [{ raw: string }, { tag: string; address: string }],
-    bigint
-  >;
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
@@ -93,9 +67,12 @@ const payUser = (address: string, notTaken = ZERO): Recipient => ({
   left: { bytes: notTaken },
   right: { bytes: encodeUserAddress(address) },
 });
-const paidOut = (effects: Effects): Array<[string, string, string, bigint]> =>
+/** The colour of `token`. The converter moves no DUST, which has none. */
+const rawOf = (token: TokenType): string => (token.tag === 'dust' ? token.tag : token.raw);
+
+const paidOut = (effects: Effects): [string, string, string, bigint][] =>
   [...effects.claimedUnshieldedSpends.entries()].map(([[token, who], amount]) => [
-    token.raw,
+    rawOf(token),
     who.tag,
     who.address,
     amount,
@@ -103,42 +80,45 @@ const paidOut = (effects: Effects): Array<[string, string, string, bigint]> =>
 const aKey = (): Recipient => toKey(encodeCoinPublicKey(sampleContractAddress()));
 
 /** What a call asked the ledger to move, by colour. */
-const byColour = (entries: Map<{ raw: string }, bigint>): Array<[string, bigint]> =>
-  [...entries.entries()].map(([token, amount]) => [token.raw, amount]);
+const byColour = (entries: Map<TokenType, bigint>): [string, bigint][] =>
+  [...entries.entries()].map(([token, amount]) => [rawOf(token), amount]);
 
 describe('the converter', () => {
   let contract: Contract;
   let converterAddress: string;
-  let state: unknown;
+  let state: ChargedState;
   let backing: Uint8Array;
 
   beforeEach(async () => {
     contract = new Contract({});
     converterAddress = sampleContractAddress();
     backing = someColour();
-    const built = await contract.initialState({
-      initialZswapLocalState: { coinPublicKey: sampleContractAddress() },
-      initialPrivateState: {},
-    } as never);
+    const built = await contract.initialState(
+      createConstructorContext({}, sampleContractAddress()),
+    );
     state = built.currentContractState.data;
   });
 
-  const context = (circuit: string, at: string = converterAddress): never =>
+  const context = (circuit: string, at: string = converterAddress): CircuitContext =>
     createCircuitContext({
       circuitId: circuit,
       contractAddress: at,
       coinPublicKeyOrZswapState: sampleContractAddress(),
-      contractState: state as never,
+      contractState: state,
       privateState: {},
-    }) as never;
+    });
 
-  const effectsOf = (result: { context: unknown }): Effects =>
-    (result.context as { callContext: { currentQueryContext: { effects: Effects } } }).callContext
-      .currentQueryContext.effects;
+  const effectsOf = ({ context: after }: { context: CircuitContext }): Effects =>
+    after.callContext.currentQueryContext.effects;
 
-  const shieldedOf = (result: { context: unknown }): ZswapState =>
-    (result.context as { callContext: { currentZswapLocalState: ZswapState } }).callContext
-      .currentZswapLocalState;
+  /** The shielded coins a circuit took in and put out. */
+  const shieldedOf = ({ context: after }: { context: CircuitContext }): EncodedZswapLocalState => {
+    const { currentZswapLocalState } = after.callContext;
+    if (currentZswapLocalState === undefined) {
+      throw new Error('the circuit left no shielded state');
+    }
+    return currentZswapLocalState;
+  };
 
   // A fresh nonce per call. The caller owes uniqueness per pool, and a test
   // that reuses one is modelling the mistake rather than the practice.
@@ -381,23 +361,15 @@ describe('the converter', () => {
       // which the ledger matches against the coin the caller put in.
       const claimed = effectsOf(redeemed).claimedShieldedReceives;
       expect(claimed).toHaveLength(1);
-      expect(
-        hasCoinCommitment(redeemed.context as never, result, toContract(converterAddress)),
-      ).toBe(true);
+      expect(hasCoinCommitment(redeemed.context, result, toContract(converterAddress))).toBe(true);
       expect(claimed).toEqual([
-        ...(
-          redeemed.context as {
-            callContext: { currentQueryContext: { comIndices: Map<string, bigint> } };
-          }
-        ).callContext.currentQueryContext.comIndices.keys(),
+        ...redeemed.context.callContext.currentQueryContext.comIndices.keys(),
       ]);
     });
 
     it('keeps the redeemed note: neither circuit spends a coin when it runs', async () => {
-      // When run, neither circuit takes a shielded coin in or claims a nullifier,
-      // so a note this converter holds does not move and its backing is paid once.
-      // That no path of any circuit can spend one is read from the compiled
-      // circuits, in the contract's own tests.
+      // Neither takes a shielded coin in or claims a nullifier, so a note held here stays and its backing is paid once.
+      // That no path of any circuit can spend one is read from the compiled circuits, in contract.test.ts.
       const wrapped = await wrap(1234n);
       const redeemed = await redeem(wrapped.result);
       for (const call of [wrapped, redeemed]) {

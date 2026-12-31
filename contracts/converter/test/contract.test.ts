@@ -2,11 +2,17 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sampleContractAddress } from '@midnight-ntwrk/compact-runtime';
-import { describe, expect, it } from 'vitest';
-import { Contract, ledger } from '../managed/contract/index.js';
+
+import {
+  createConstructorContext,
+  sampleContractAddress,
+  versionString,
+} from '@midnight-ntwrk/compact-runtime';
 import { COMPACTC_VERSION } from '@native-token-converter/toolchain';
-import { MOST_IN_ONE_COIN, MOST_IN_ONE_WRAP } from '../../../packages/library/src/requests.js';
+import { MOST_IN_ONE_COIN, MOST_IN_ONE_WRAP } from 'native-token-converter/internal/requests';
+import { describe, expect, it } from 'vitest';
+
+import { Contract, ledger } from '../managed/contract/index.js';
 
 interface Argument {
   readonly name: string;
@@ -32,19 +38,24 @@ interface ContractInfo {
 
 // Every `maxval` is quoted before parsing: 2^64 - 1 and 2^64 are the same JavaScript number, so a ceiling read as one
 // could not be told from the next.
-const info = JSON.parse(
+const parsed: unknown = JSON.parse(
   readFileSync(
     join(import.meta.dirname, '..', 'managed', 'compiler', 'contract-info.json'),
     'utf8',
   ).replace(/"maxval":\s*(\d+)/g, '"maxval": "$1"'),
-) as ContractInfo;
+);
 
-const manifest = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, '..', '..', '..', 'packages', 'library', 'package.json'),
-    'utf8',
-  ),
-) as { readonly devDependencies: Readonly<Record<string, string>> };
+/** Whether `value` is the compiler's own account of a contract. Each test's expected shapes check the circuits. */
+const isContractInfo = (value: unknown): value is ContractInfo =>
+  typeof value === 'object' &&
+  value !== null &&
+  ['compiler-version', 'language-version', 'runtime-version'].every((name) => name in value) &&
+  'circuits' in value &&
+  Array.isArray(value.circuits);
+if (!isContractInfo(parsed)) {
+  throw new Error('contract-info.json is not what the compiler writes');
+}
+const info = parsed;
 
 const pragma = /^pragma language_version ([^;]+);$/m.exec(
   readFileSync(join(import.meta.dirname, '..', 'src', 'NativeTokenConverter.compact'), 'utf8'),
@@ -58,7 +69,7 @@ const circuit = (name: string): CircuitInfo => {
   return found;
 };
 
-const shapeOf = (each: CircuitInfo): Array<[string, string]> =>
+const shapeOf = (each: CircuitInfo): [string, string][] =>
   each.arguments.map((argument) => [
     argument.name,
     argument.type.name ?? argument.type['type-name'],
@@ -89,10 +100,8 @@ describe('what the deployed contract offers', () => {
     expect(info['language-version']).toBe(pragma);
   });
 
-  it('expects the runtime this package depends on, and no other', () => {
-    expect(info['runtime-version']).toBe(
-      manifest.devDependencies['@midnight-ntwrk/compact-runtime'],
-    );
+  it('expects the runtime installed here, and no other', () => {
+    expect(info['runtime-version']).toBe(versionString);
   });
 });
 
@@ -134,10 +143,9 @@ describe('redeem', () => {
 
 describe('construction', () => {
   it('leaves nothing in public state', async () => {
-    const built = await new Contract({}).initialState({
-      initialZswapLocalState: { coinPublicKey: sampleContractAddress() },
-      initialPrivateState: {},
-    } as never);
+    const built = await new Contract({}).initialState(
+      createConstructorContext({}, sampleContractAddress()),
+    );
     expect(Object.keys(ledger(built.currentContractState.data))).toEqual([]);
     // A field the contract does not export is still public on the chain, and
     // is not among the names above; the state itself must hold no field at all.

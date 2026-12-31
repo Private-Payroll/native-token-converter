@@ -5,8 +5,8 @@
 import {
   ContractNotFoundError,
   createLedger9UnprovenCallTx,
-  submitTxAsync,
   type Ledger9SubmitTxProviders,
+  submitTxAsync,
 } from '@midnightntwrk/midnight-js-contracts';
 import { Transaction } from '@midnightntwrk/midnight-js-protocol/v9';
 import {
@@ -16,16 +16,25 @@ import {
   type Ledger9FinalizedTxData,
   type UnprovenTx,
 } from '@midnightntwrk/midnight-js-types';
+
 import { compiledConverter, type Converter } from './compiled-converter.js';
-import { ConverterError, Explained, Unsendable, type Stage } from './converter-error.js';
+import {
+  ClosedRequest,
+  ConverterError,
+  Explained,
+  LostRequest,
+  type Stage,
+  Unsendable,
+} from './converter-error.js';
 import {
   attemptsIn,
   callOn,
   firstLanded,
   holds,
   LONGEST_WAIT,
-  requireLanded,
+  lost,
   type RequestStore,
+  requireLanded,
 } from './landed.js';
 import type { ConverterCall, ConverterRequest } from './requests.js';
 
@@ -110,10 +119,16 @@ async function saveTry(
   try {
     await store.save(request, txId);
   } catch (cause) {
-    throw new Unsendable(
-      'This application did not save this attempt: its storage failed, or this payment was already replaced by another.',
-      { cause },
-    );
+    if (cause instanceof LostRequest) {
+      state.unread = true;
+      throw lost(cause);
+    }
+    throw cause instanceof ClosedRequest
+      ? new Unsendable(
+          'This application has closed this payment: it was made, or it was given up for another.',
+          { cause },
+        )
+      : new Explained('This application could not save this attempt.', { cause });
   }
   const ids = await readTries(store, request, state);
   if (!ids.includes(txId)) {
@@ -189,15 +204,14 @@ function submit(
 }
 
 /**
- * Sends a request and waits until it is final. Sending the same request again is always safe: if it landed, this answers
- * with its record and sends nothing. It usually takes under a minute and reports nothing meanwhile. A transaction that
- * never lands is waited for until it expires, and a wallet that never answers is waited for without limit.
+ * Sends a request and waits until it is final, usually under a minute, reporting nothing meanwhile. Sending the same request
+ * again is always safe: if it landed, this answers with its record and sends nothing.
  *
- * @param providers The application's Midnight.js providers, on the request's network.
- * @param request The request, exactly as it was made.
+ * @param providers The application's Midnight.js providers. A wallet that never answers is waited for without limit.
+ * @param request The request, exactly as it was made, for the providers' own network.
  * @param store Where the application keeps its open requests.
  * @returns The chain's record of the transaction the request landed in; `txHash` is what an explorer shows.
- * @throws ConverterError When the request is not known to have landed.
+ * @throws ConverterError When the request is not known to have landed; one that never lands is waited for until it expires.
  */
 export async function send(
   providers: ConverterProviders,
